@@ -3,6 +3,7 @@ import { Outlet, useNavigate } from "react-router-dom";
 import { ClerkProvider, useAuth } from "@clerk/react";
 import { dark } from "@clerk/ui/themes";
 import { beginSession, configureAuthSession } from "@/lib/session";
+import { setSessionUser } from "@/lib/workspace";
 
 const appearance = {
   theme: dark,
@@ -23,7 +24,8 @@ interface ClerkConfig {
 }
 
 function AuthBridge({ children }: { children: React.ReactNode }) {
-  const { isLoaded, sessionId, getToken, signOut } = useAuth();
+  const { isLoaded, sessionId, userId, getToken, signOut } = useAuth();
+  setSessionUser(userId);
   const [readySession, setReadySession] = useState<typeof sessionId>();
   useLayoutEffect(() => {
     if (!isLoaded) return;

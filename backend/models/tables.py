@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Identity, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Identity, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from lib.pg import Base
@@ -29,11 +29,44 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class Team(Base):
+    __tablename__ = "teams"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(120))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    role: Mapped[str] = mapped_column(String(16))  # owner | admin | engineer | viewer
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TeamInvite(Base):
+    __tablename__ = "team_invites"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)  # stored lower-case
+    role: Mapped[str] = mapped_column(String(16))
+    invited_by: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | accepted | revoked
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # one pending invite per (team, email); accepted/revoked history may repeat
+    __table_args__ = (Index("uq_team_invites_pending", "team_id", "email", unique=True,
+                            postgresql_where=text("status = 'pending'")),)
+
+
 class Incident(Base):
     __tablename__ = "incidents"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     ref: Mapped[int] = mapped_column(Integer, Identity(start=1001), unique=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    team_id: Mapped[str | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=True)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
     error_message: Mapped[str] = mapped_column(Text, default="")
@@ -51,7 +84,8 @@ class Incident(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
-    __table_args__ = (Index("ix_incidents_owner_created", "owner_id", "created_at"),)
+    __table_args__ = (Index("ix_incidents_owner_created", "owner_id", "created_at"),
+                      Index("ix_incidents_team_created", "team_id", "created_at"))
 
 
 class Investigation(Base):
@@ -59,6 +93,7 @@ class Investigation(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
     owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    team_id: Mapped[str | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=True)
     mode: Mapped[str] = mapped_column(String(16))  # memory | baseline
     result: Mapped[dict] = mapped_column(JSON)
     memories_used: Mapped[list] = mapped_column(JSON, default=list)
@@ -68,12 +103,16 @@ class Investigation(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    __table_args__ = (Index("ix_investigations_team_created", "team_id", "created_at"),
+                      Index("ix_investigations_owner_created", "owner_id", "created_at"))
+
 
 class ResolutionAttempt(Base):
     __tablename__ = "resolution_attempts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
     owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    team_id: Mapped[str | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=True)
     investigation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     action: Mapped[str] = mapped_column(Text)
     outcome: Mapped[str] = mapped_column(String(24))  # suggested | approved | verified_success | failed
@@ -83,11 +122,15 @@ class ResolutionAttempt(Base):
     hindsight_document_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    __table_args__ = (Index("ix_resolutions_team_created", "team_id", "created_at"),
+                      Index("ix_resolutions_owner_created", "owner_id", "created_at"))
+
 
 class MemoryEvent(Base):
     __tablename__ = "memory_events"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    team_id: Mapped[str | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=True)
     incident_id: Mapped[str | None] = mapped_column(
         ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -101,7 +144,8 @@ class MemoryEvent(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    __table_args__ = (Index("ix_memory_events_owner_created", "owner_id", "created_at"),)
+    __table_args__ = (Index("ix_memory_events_owner_created", "owner_id", "created_at"),
+                      Index("ix_memory_events_team_created", "team_id", "created_at"))
 
 
 class TimelineEvent(Base):

@@ -1,7 +1,8 @@
 """Hindsight Cloud memory client (official REST API, https://docs.hindsight.ai/cloud/).
 
-Every memory is tagged `user:<owner_id>`; every recall/reflect filters on that tag with
-`tags_match="all_strict"`, so one engineer's memories are never visible to another.
+Scoping: a PERSONAL memory is tagged `user:<owner_id>`; a TEAM memory is tagged `team:<team_id>`
+(never with a user tag). Every recall/reflect filters on exactly one of those tags with
+`tags_match="all_strict"`, so personal memory, each team's memory and other users' memory never mix.
 Every call is recorded in the memory_events table (the Memory Explorer's audit trail).
 """
 import logging
@@ -12,6 +13,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib import cache
 from models.tables import MemoryEvent
 
 log = logging.getLogger("recallx.hindsight")
@@ -35,6 +37,10 @@ def bank_id() -> str:
 
 def user_tag(owner_id: str) -> str:
     return f"user:{owner_id}"
+
+
+def scope_tag(owner_id: str, team_id: str | None) -> str:
+    return f"team:{team_id}" if team_id else user_tag(owner_id)
 
 
 def configured() -> bool:
@@ -61,6 +67,7 @@ async def _request(method: str, path: str, body: dict | None = None, timeout: fl
 
 
 async def _log(db: AsyncSession, **kw) -> MemoryEvent:
+    cache.bump(cache.scope_key(kw["owner_id"], kw.get("team_id")))
     ev = MemoryEvent(**kw)
     db.add(ev)
     await db.flush()
@@ -86,8 +93,9 @@ def _slim_result(r: dict) -> dict:
 async def retain(
     db: AsyncSession, *, owner_id: str, incident_id: str | None, document_id: str, content: str,
     context: str, metadata: dict[str, str], extra_tags: list[str] | None = None, timestamp: str | None = None,
+    team_id: str | None = None,
 ) -> dict:
-    tags = [user_tag(owner_id), *(extra_tags or [])]
+    tags = [scope_tag(owner_id, team_id), *(extra_tags or [])]
     item: dict[str, Any] = {
         "content": content, "context": context, "document_id": document_id,
         "metadata": {k: str(v) for k, v in metadata.items() if v is not None}, "tags": tags,
@@ -98,11 +106,11 @@ async def retain(
     try:
         res = await _request("POST", "/memories", {"items": [item], "async": False})
     except HindsightError as exc:
-        await _log(db, owner_id=owner_id, incident_id=incident_id, operation="retain", status="error",
+        await _log(db, owner_id=owner_id, team_id=team_id, incident_id=incident_id, operation="retain", status="error",
                    query=context, document_id=document_id, latency_ms=int((time.perf_counter() - t0) * 1000),
                    detail={"content_preview": content[:400]}, error=str(exc))
         raise
-    await _log(db, owner_id=owner_id, incident_id=incident_id, operation="retain", status="success",
+    await _log(db, owner_id=owner_id, team_id=team_id, incident_id=incident_id, operation="retain", status="success",
                query=context, document_id=document_id, result_count=res.get("items_count", 0),
                latency_ms=int((time.perf_counter() - t0) * 1000),
                detail={"content_preview": content[:1200], "usage": res.get("usage"), "tags": tags,
@@ -112,20 +120,20 @@ async def retain(
 
 async def recall(
     db: AsyncSession, *, owner_id: str, query: str, incident_id: str | None = None,
-    budget: str = "mid", max_tokens: int = 3000, purpose: str = "recall",
+    budget: str = "mid", max_tokens: int = 3000, purpose: str = "recall", team_id: str | None = None,
 ) -> list[dict]:
-    body = {"query": query[:2000], "tags": [user_tag(owner_id)], "tags_match": "all_strict",
+    body = {"query": query[:2000], "tags": [scope_tag(owner_id, team_id)], "tags_match": "all_strict",
             "budget": budget, "max_tokens": max_tokens}
     t0 = time.perf_counter()
     try:
         res = await _request("POST", "/memories/recall", body, timeout=60)
     except HindsightError as exc:
-        await _log(db, owner_id=owner_id, incident_id=incident_id, operation="recall", status="error",
+        await _log(db, owner_id=owner_id, team_id=team_id, incident_id=incident_id, operation="recall", status="error",
                    query=query, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"purpose": purpose},
                    error=str(exc))
         raise
     results = [_slim_result(r) for r in res.get("results", [])]
-    await _log(db, owner_id=owner_id, incident_id=incident_id, operation="recall", status="success",
+    await _log(db, owner_id=owner_id, team_id=team_id, incident_id=incident_id, operation="recall", status="success",
                query=query, result_count=len(results), latency_ms=int((time.perf_counter() - t0) * 1000),
                detail={"purpose": purpose, "budget": budget, "results": results[:15]})
     return results
@@ -133,32 +141,33 @@ async def recall(
 
 async def reflect(
     db: AsyncSession, *, owner_id: str, query: str, incident_id: str | None = None, budget: str = "low",
+    team_id: str | None = None,
 ) -> dict:
-    body = {"query": query[:2000], "tags": [user_tag(owner_id)], "tags_match": "all_strict",
+    body = {"query": query[:2000], "tags": [scope_tag(owner_id, team_id)], "tags_match": "all_strict",
             "budget": budget, "max_tokens": 1200, "include": {"facts": {}}}
     t0 = time.perf_counter()
     try:
         res = await _request("POST", "/reflect", body, timeout=120)
     except HindsightError as exc:
-        await _log(db, owner_id=owner_id, incident_id=incident_id, operation="reflect", status="error",
+        await _log(db, owner_id=owner_id, team_id=team_id, incident_id=incident_id, operation="reflect", status="error",
                    query=query, latency_ms=int((time.perf_counter() - t0) * 1000), detail={}, error=str(exc))
         raise
     based_on = [_slim_result(m) for m in ((res.get("based_on") or {}).get("memories") or [])]
     out = {"text": res.get("text", ""), "based_on": based_on, "usage": res.get("usage")}
-    await _log(db, owner_id=owner_id, incident_id=incident_id, operation="reflect", status="success",
+    await _log(db, owner_id=owner_id, team_id=team_id, incident_id=incident_id, operation="reflect", status="success",
                query=query, result_count=len(based_on), latency_ms=int((time.perf_counter() - t0) * 1000),
                detail=out)
     return out
 
 
-async def delete_document(db: AsyncSession, *, owner_id: str, document_id: str) -> bool:
+async def delete_document(db: AsyncSession, *, owner_id: str, document_id: str, team_id: str | None = None) -> bool:
     t0 = time.perf_counter()
     try:
         await _request("DELETE", f"/documents/{document_id}")
         ok, err = True, None
     except HindsightError as exc:
         ok, err = (exc.status == 404), str(exc)  # already gone is fine
-    await _log(db, owner_id=owner_id, incident_id=None, operation="delete", status="success" if ok else "error",
+    await _log(db, owner_id=owner_id, team_id=team_id, incident_id=None, operation="delete", status="success" if ok else "error",
                document_id=document_id, latency_ms=int((time.perf_counter() - t0) * 1000), detail={}, error=err)
     return ok
 

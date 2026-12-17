@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useCan, useWorkspaceId } from "@/lib/workspace";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { endSession } from "@/lib/session";
 import { errMsg, fmtDate, incRef } from "@/lib/format";
@@ -19,6 +20,8 @@ const A = "walk-1-db-timeout", B = "walk-2-db-timeout-recurring", C = "walk-3-db
 
 export function DemoPage() {
   const qc = useQueryClient();
+  const { can } = useCan();
+  const ws = useWorkspaceId();
   const st = useQuery({ queryKey: ["demo-state"], queryFn: () => apiGet<DemoState>("/demo/state") });
   const inc = (k: string) => st.data?.incidents.find((i) => i.demo_key === k);
   const invOf = (i: IncidentOut | undefined, mode: string) => (i ? [...(st.data?.investigations ?? [])].reverse().find((v) => v.incident_id === i.id && v.mode === mode) : undefined);
@@ -57,8 +60,8 @@ export function DemoPage() {
   return (
     <div data-testid="demo-walkthrough-root">
       <PageHeader kicker="Judge walkthrough · live services" title="Guided demo: watch RECALLX learn" testId="demo-title">
-        <Button variant="outline" size="sm" disabled={run.isPending} onClick={() => run.mutate("seed")} data-testid="demo-seed-btn">Load sample org incidents</Button>
-        <Button variant="destructive" size="sm" disabled={run.isPending} onClick={() => run.mutate("reset")} data-testid="demo-reset-btn">Reset demo</Button>
+        <Button variant="outline" size="sm" disabled={run.isPending || !can("demo:run")} onClick={() => run.mutate("seed")} data-testid="demo-seed-btn">Load sample org incidents</Button>
+        <Button variant="destructive" size="sm" disabled={run.isPending || !can("demo:run") || (ws !== "personal" && !can("incident:delete_any"))} onClick={() => run.mutate("reset")} data-testid="demo-reset-btn">Reset demo</Button>
       </PageHeader>
       <p className="text-sm text-muted-foreground max-w-3xl mb-5">Fictional organisation <b className="text-slate-200">Northwind Pay</b>. Every record is labelled demonstration data, stored in PostgreSQL and processed by the same live Groq + Hindsight logic as any other incident.</p>
       <div className="grid xl:grid-cols-[380px_1fr] gap-5">
@@ -70,7 +73,7 @@ export function DemoPage() {
                 <div className="flex-1">
                   <p className="text-sm font-medium">{s.t}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">{s.d}</p>
-                  {i === active && <Button size="sm" className="mt-2" disabled={run.isPending || s.need === false} onClick={s.act} data-testid={`demo-step-${i}-run`}>{run.isPending ? "Running live…" : "Run step"}</Button>}
+                  {i === active && <Button size="sm" className="mt-2" disabled={run.isPending || s.need === false || !can("demo:run")} onClick={s.act} data-testid={`demo-step-${i}-run`}>{run.isPending ? "Running live…" : "Run step"}</Button>}
                 </div>
               </div>
             </li>

@@ -45,17 +45,52 @@ _url, _args = async_url_and_args()
 engine = create_async_engine(
     _url,
     connect_args=_args,
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=5,
-    pool_recycle=300,
+    # pool_pre_ping costs ~900 ms per checkout against a remote pooled endpoint; connections are
+    # instead recycled before the pooler's idle timeout and kept warm by keep_warm().
+    pool_pre_ping=False,
+    pool_size=8,
+    max_overflow=8,
+    pool_recycle=180,
 )
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+# Read-only paths skip the explicit BEGIN round trip (~210 ms to the hosted database). Writes always
+# use SessionLocal, which keeps full transactional semantics.
+ReadSessionLocal = async_sessionmaker(engine.execution_options(isolation_level="AUTOCOMMIT"),
+                                      expire_on_commit=False, class_=AsyncSession)
 
 
 async def get_session():
     async with SessionLocal() as session:
         yield session
+
+
+async def get_read_session():
+    async with ReadSessionLocal() as session:
+        yield session
+
+
+async def keep_warm(interval: float = 120.0) -> None:
+    """Ping the database periodically so the hosted compute does not suspend (cold starts take ~10 s)."""
+    import asyncio
+    import logging
+
+    from sqlalchemy import text
+
+    async def _one():
+        async with engine.connect() as conn:
+            await conn.execute(text("select 1"))
+
+    try:  # pre-open a few pooled connections so the first dashboard load skips TLS handshakes
+        await asyncio.gather(*[_one() for _ in range(4)])
+    except Exception:  # noqa: BLE001
+        pass
+    while True:
+        try:
+            await _one()
+        except Exception as exc:  # noqa: BLE001 - a failed ping must never kill the loop
+            logging.getLogger("recallx.db").warning("keep-warm ping failed: %s", type(exc).__name__)
+            await engine.dispose()  # drop possibly dead pooled connections
+        await asyncio.sleep(interval)
 
 
 def run_migrations() -> None:

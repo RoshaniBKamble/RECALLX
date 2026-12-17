@@ -14,8 +14,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { STATUSES, errMsg, fmtDate, incRef } from "@/lib/format";
 import type { IncidentDetail, IncidentOut, IncidentUpdate, ResolutionResponse, Status } from "@/lib/types";
+import { getSessionUser, useCan } from "@/lib/workspace";
 
 export default function IncidentDetailPage() {
+  const { can } = useCan();
   const { id = "" } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -48,19 +50,21 @@ export default function IncidentDetailPage() {
   const latest = investigations[0];
   const baseline = investigations.find((i) => i.mode === "baseline");
   const memory = investigations.find((i) => i.mode === "memory");
+  const canWrite = can("incident:write");
+  const canDelete = can("incident:delete_any") || (can("incident:delete_own") && inc.owner_id === getSessionUser());
 
   return (
     <div data-testid="incident-detail-root">
       <PageHeader kicker={`${incRef(inc.ref)} · ${inc.service} · ${inc.environment}`} title={inc.title} testId="incident-detail-title">
         <Link to={`/incidents/${inc.id}/investigate`} className={buttonVariants({ size: "sm" })} data-testid="open-workspace-btn">Open AI workspace</Link>
-        <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        {canWrite && <Dialog open={editOpen} onOpenChange={setEditOpen}>
           <DialogTrigger render={<Button variant="outline" size="sm" data-testid="edit-incident-btn" />}>Edit</DialogTrigger>
           <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Edit {incRef(inc.ref)}</DialogTitle></DialogHeader>
             <IncidentForm initial={inc} submitLabel="Save changes" pending={update.isPending} onSubmit={(v) => update.mutate(v)} />
           </DialogContent>
-        </Dialog>
-        <Dialog>
+        </Dialog>}
+        {canDelete && <Dialog>
           <DialogTrigger render={<Button variant="destructive" size="sm" data-testid="delete-incident-btn" />}>Delete</DialogTrigger>
           <DialogContent>
             <DialogHeader>
@@ -69,12 +73,12 @@ export default function IncidentDetailPage() {
             </DialogHeader>
             <DialogFooter><Button variant="destructive" disabled={del.isPending} onClick={() => del.mutate()} data-testid="confirm-delete-incident-btn">{del.isPending ? "Deleting…" : "Delete permanently"}</Button></DialogFooter>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <SeverityBadge s={inc.severity} />
-        <Select value={inc.status} onValueChange={(v: string) => update.mutate({ status: v as Status })}>
+        <Select value={inc.status} disabled={!canWrite} onValueChange={(v: string) => update.mutate({ status: v as Status })}>
           <SelectTrigger className="w-40" data-testid="incident-status-select"><SelectValue /></SelectTrigger>
           <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s} data-testid={`status-option-${s}`}>{s}</SelectItem>)}</SelectContent>
         </Select>
@@ -137,7 +141,7 @@ export default function IncidentDetailPage() {
                   <p className="text-xs text-slate-300 mt-1.5 line-clamp-4">{r.action}</p>
                   {r.root_cause && <p className="text-[11px] text-muted-foreground mt-1">Root cause: {r.root_cause}</p>}
                   {!r.retained && (r.outcome === "verified_success" || r.outcome === "failed") && (
-                    <Button size="xs" variant="outline" className="mt-2" onClick={() => retry.mutate(r.id)} data-testid={`retry-retain-${r.id}`}>Retry retain</Button>
+                    <Button size="xs" variant="outline" className="mt-2" disabled={!can("resolution:record")} onClick={() => retry.mutate(r.id)} data-testid={`retry-retain-${r.id}`}>Retry retain</Button>
                   )}
                 </div>
               ))}

@@ -12,10 +12,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { SEVERITIES, STATUSES, errMsg, fmtDate, incRef } from "@/lib/format";
 import type { IncidentCreate, IncidentList, IncidentOut } from "@/lib/types";
+import { useCan } from "@/lib/workspace";
 
 const ALL = "all";
 
 export function IncidentsPage() {
+  const { can } = useCan();
   const [q, setQ] = useState("");
   const [severity, setSeverity] = useState(ALL);
   const [status, setStatus] = useState(ALL);
@@ -39,7 +41,7 @@ export function IncidentsPage() {
   return (
     <div data-testid="incidents-list-root">
       <PageHeader kicker="Incident management" title="Incidents" testId="incidents-title">
-        <Link to="/incidents/new" className={buttonVariants({ size: "sm" })} data-testid="incidents-new-btn">New incident</Link>
+        {can("incident:write") && <Link to="/incidents/new" className={buttonVariants({ size: "sm" })} data-testid="incidents-new-btn">New incident</Link>}
       </PageHeader>
       <div className="flex flex-wrap gap-2 mb-4">
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, error, signature…" className="w-full sm:w-72" data-testid="incident-search-input" />
@@ -77,6 +79,7 @@ export function IncidentsPage() {
 
 export function IncidentNewPage() {
   const nav = useNavigate();
+  const { can, ready, role } = useCan();
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (b: IncidentCreate) => apiPost<IncidentOut>("/incidents", b),
@@ -88,6 +91,8 @@ export function IncidentNewPage() {
     },
     onError: (e) => toast.error(errMsg(e)),
   });
+  if (ready && !can("incident:write"))
+    return <EmptyState title="Read-only workspace" hint={`Your role (${role}) cannot report incidents in this workspace.`} testId="incident-create-forbidden" />;
   return (
     <div className="max-w-4xl" data-testid="incident-create-root">
       <PageHeader kicker="Report" title="New incident" testId="incident-create-title" />

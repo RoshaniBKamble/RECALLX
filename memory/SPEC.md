@@ -2,16 +2,21 @@
 Self-learning AI incident investigation. Stack: FastAPI + PostgreSQL (Neon, SQLAlchemy async, Alembic auto-upgrade on startup) +
 Groq `openai/gpt-oss-120b` + Hindsight Cloud (bank `recallx-incidents`) + React/Vite/TS. Mongo from the template is NOT used.
 
-## Auth
+## Auth & authorization
 Emergent-managed Clerk (email + password). Backend `require_user` verifies the Bearer session JWT; `deps.current_user` upserts a
-`users` row (Clerk id). Single-role app: each engineer sees only their own data (owner_id filter → 404 for foreign ids).
-Hindsight isolation: tag `user:<clerk id>` on retain; recall/reflect with `tags_match=all_strict`.
+`users` row (Clerk id). Workspaces: personal (private, role=owner) or a team. Frontend sends `X-Workspace: personal|<team id>`;
+`deps.principal` re-validates membership (404 if not a member). Roles owner/admin/engineer/viewer, permission map `deps.PERMS`
+(incident:read/write/delete_own/delete_any, ai:use, resolution:record, memory:recall, demo:run, team:invite/manage). Viewer = read +
+recall only. `deps.in_scope(model, p)` filters every query. Grants only below own role; owner immutable. Invites by email auto-accept
+on GET /workspaces when the user's verified Clerk email matches.
+Hindsight: personal memories tagged `user:<id>`, team memories `team:<id>` (never both); recall/reflect `tags_match=all_strict`.
+Team memory receives ONLY verified_success / failed outcomes (no AI reports, no "approved").
 
 ## Data model (PostgreSQL)
-users, incidents (ref INC-1001+, status new|investigating|resolved|closed, severity critical|high|medium|low, error_signature,
+users, teams, team_members(team_id,user_id,role), team_invites(email lower, role, status), incidents (ref INC-1001+, status new|investigating|resolved|closed, severity critical|high|medium|low, error_signature,
 root_cause, is_demo/demo_key), investigations (mode memory|baseline, result JSON, memories_used, tool_calls), resolution_attempts
 (outcome suggested|approved|verified_success|failed, retained, hindsight_document_id), memory_events (every Hindsight call),
-timeline_events, chat_messages.
+timeline_events, chat_messages. team_id (NULL=personal) on incidents/investigations/resolution_attempts/memory_events.
 
 ## Key flows
 - Create incident → POST /api/incidents → workspace /incidents/:id/investigate.
@@ -19,7 +24,10 @@ timeline_events, chat_messages.
   saves investigation + "suggested" resolution → retains report (unverified). Baseline skips memory.
 - Resolution feedback: verified_success (needs root_cause; sets status resolved) / failed → retained in Hindsight; approved → DB only.
 - Workspace chat: recall + Groq structured answer (evidence / assumptions / uncertainty / cited memory ids).
-- Memory Explorer: live recall, reflect, retained list, activity log. Analytics: all DB-derived.
+- Memory Explorer: live recall, reflect, retained list, activity log. Analytics: all DB-derived, cached per workspace (lib/cache.py,
+  bumped on every write); frontend persists last responses per user+workspace (lib/persist.ts) for instant render.
+- Learning timeline /learning: TTR, confidence series, weekly outcomes, 4 comparisons measured only with >=3 points per half.
+- Teams /team: create team, invite, change role, remove, leave; header switcher remounts the shell on switch (no stale data).
 - Demo (/demo): scenario keys walk-1-db-timeout, walk-2-db-timeout-recurring, walk-3-db-different, sample-* (labelled [DEMO]).
 
 ## Seed / test facts

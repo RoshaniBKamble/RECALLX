@@ -12,11 +12,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPost } from "@/lib/api";
 import { errMsg, fmtDate, incRef } from "@/lib/format";
 import type { ChatMessageOut, IncidentDetail, InvestigateResponse } from "@/lib/types";
+import { useCan } from "@/lib/workspace";
 
 export default function Workspace() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const [msg, setMsg] = useState("");
+  const { can, ready } = useCan();
+  const canAi = can("ai:use");
   const q = useQuery({ queryKey: ["incident", id], queryFn: () => apiGet<IncidentDetail>(`/incidents/${id}`) });
   const chat = useQuery({ queryKey: ["chat", id], queryFn: () => apiGet<ChatMessageOut[]>(`/incidents/${id}/chat`) });
   const inv = useMutation({
@@ -58,10 +61,12 @@ export default function Workspace() {
         </div>
         <div className="rounded-lg border border-border bg-card/80 p-4 space-y-2">
           <p className="text-sm font-semibold">Run investigation</p>
-          <Button className="w-full bg-violet-600 hover:bg-violet-500" disabled={busy || !d} onClick={() => inv.mutate("memory")} data-testid="groq-investigation-trigger-btn">
+          {ready && !canAi && <p className="text-[11px] text-amber-300" data-testid="workspace-viewer-note">Read-only: viewers can review investigations but cannot run them.</p>}
+          {d?.incident.team_id && <p className="text-[11px] text-muted-foreground" data-testid="workspace-team-memory-note">Team workspace: recall uses shared team memory; only confirmed fix outcomes are retained.</p>}
+          <Button className="w-full bg-violet-600 hover:bg-violet-500" disabled={busy || !d || !canAi} onClick={() => inv.mutate("memory")} data-testid="groq-investigation-trigger-btn">
             <BrainCircuit className="size-4" /> {inv.isPending && inv.variables === "memory" ? "Recalling & reasoning…" : "Investigate with memory"}
           </Button>
-          <Button variant="outline" className="w-full" disabled={busy || !d} onClick={() => inv.mutate("baseline")} data-testid="baseline-investigation-btn">
+          <Button variant="outline" className="w-full" disabled={busy || !d || !canAi} onClick={() => inv.mutate("baseline")} data-testid="baseline-investigation-btn">
             {inv.isPending && inv.variables === "baseline" ? "Reasoning without memory…" : "Baseline (no memory)"}
           </Button>
           <p className="text-[11px] text-muted-foreground">Live Groq + Hindsight calls. Usually 10–40s.</p>
@@ -95,7 +100,7 @@ export default function Workspace() {
           <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (msg.trim()) ask.mutate(msg.trim()); }}>
             <Textarea rows={2} value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="e.g. Is this the same failure as last time? What would rule it out?" data-testid="chat-input"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (msg.trim() && !busy) ask.mutate(msg.trim()); } }} />
-            <Button type="submit" disabled={busy || !msg.trim()} data-testid="chat-send-btn"><Send className="size-4" /></Button>
+            <Button type="submit" disabled={busy || !msg.trim() || !canAi} data-testid="chat-send-btn"><Send className="size-4" /></Button>
           </form>
         </div>
       </section>

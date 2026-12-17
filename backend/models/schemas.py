@@ -72,6 +72,8 @@ class IncidentUpdate(BaseModel):
 class IncidentOut(Orm):
     id: str
     ref: int
+    team_id: str | None
+    owner_id: str
     title: str
     description: str
     error_message: str
@@ -261,6 +263,65 @@ class AnalyticsOut(BaseModel):
     recurring_signatures: list[CountItem]
     modes: list[ModeStats]
     avg_recall_latency_ms: int
+    computed_at: datetime
+
+
+class ResolvedPoint(BaseModel):
+    incident_id: str
+    ref: str
+    title: str
+    resolved_at: datetime
+    ttr_minutes: float  # occurred_at -> first engineer-verified fix
+    learned_before: int  # confirmed outcomes retained in this workspace before the incident was reported
+    confidence: int | None  # latest memory-mode investigation; None if never investigated with memory
+    memories_used: int | None
+    basis: str | None
+
+
+class InvestigationPoint(BaseModel):
+    ref: str
+    created_at: datetime
+    mode: str
+    confidence: int
+    memories_used: int
+    basis: str
+    learned_before: int
+
+
+class WeekPoint(BaseModel):
+    week: str  # ISO date of the Monday
+    verified_fixes: int
+    failed_fixes: int
+    median_ttr_minutes: float | None
+    avg_confidence_memory: float | None
+    avg_confidence_baseline: float | None
+    investigations: int
+
+
+class Comparison(BaseModel):
+    key: str
+    label: str
+    status: Literal["measured", "insufficient_data"]
+    unit: str
+    direction: Literal["lower_is_better", "higher_is_better"]
+    n_before: int
+    n_after: int
+    before: float | None
+    after: float | None
+    delta: float | None
+    change_pct: float | None
+    note: str
+
+
+class LearningOut(BaseModel):
+    resolved: list[ResolvedPoint]
+    investigations: list[InvestigationPoint]
+    weeks: list[WeekPoint]
+    comparisons: list[Comparison]
+    learned_total: int
+    excluded_invalid: int
+    min_sample: int
+    computed_at: datetime
 
 
 class ServiceStatus(BaseModel):
@@ -278,3 +339,67 @@ class DemoState(BaseModel):
     incidents: list[IncidentOut]
     investigations: list[InvestigationOut]
     resolutions: list[ResolutionOut]
+
+
+# ---------------- teams & workspaces ----------------
+TeamRole = Literal["owner", "admin", "engineer", "viewer"]
+GrantableRole = Literal["admin", "engineer", "viewer"]
+
+
+class WorkspaceTeam(BaseModel):
+    id: str
+    name: str
+    role: TeamRole
+    member_count: int
+
+
+class WorkspacesOut(BaseModel):
+    teams: list[WorkspaceTeam]
+    joined: list[str]  # team names joined just now via a pending email invite
+
+
+class CurrentWorkspace(BaseModel):
+    workspace: str  # "personal" or a team id
+    team_name: str | None
+    role: TeamRole
+    permissions: list[str]
+
+
+class TeamCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=2, max_length=120)
+
+
+class MemberOut(BaseModel):
+    user_id: str
+    display_name: str
+    email: str | None
+    role: TeamRole
+    joined_at: datetime
+
+
+class InviteOut(Orm):
+    id: str
+    email: str
+    role: str
+    status: str
+    created_at: datetime
+
+
+class TeamDetail(BaseModel):
+    id: str
+    name: str
+    my_role: TeamRole
+    members: list[MemberOut]
+    invites: list[InviteOut]  # pending invites; only visible to roles allowed to invite
+
+
+class InviteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    role: GrantableRole
+
+
+class RoleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: GrantableRole

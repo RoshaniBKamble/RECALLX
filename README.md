@@ -37,6 +37,41 @@ FastAPI + Pydantic v2  (backend/)
 **Isolation:** every memory carries `user:<clerk id>`; every recall/reflect filters `all_strict` on it (tested: user B never recalls user A's memory).
 **Honesty rules:** root causes are hypotheses unless verified; log excerpts are verified verbatim server-side (`verified_in_input`); cited memory IDs are filtered to the IDs actually recalled; baseline mode can never claim a verified past resolution.
 
+## Teams & shared memory
+- **Workspaces:** every engineer has a private *personal* workspace plus any number of *teams* (switcher in the header).
+  The active workspace travels as the `X-Workspace` header (`personal` or a team id); the backend re-validates membership and
+  role from PostgreSQL on every request (30 s principal cache, invalidated instantly on any role change or removal).
+- **Roles:** Owner · Admin · Engineer · Viewer. Viewers read team incidents, investigations and memory (recall) only.
+  Engineers report, edit, investigate, chat, reflect and confirm fixes, and delete only their own incidents. Admins also invite and manage
+  engineers/viewers and delete any incident. Owners also manage admins. A role can only grant roles below itself; the owner can't be demoted, removed or leave.
+- **Invites:** an admin/owner enters an email + role; the person joins automatically on their next sign-in with that *verified* Clerk email
+  (the team comes from the invite row, never from the client). No email is sent.
+- **Team memory (Hindsight):** team memories are tagged `team:<id>` only (never `user:`) and recalled with `tags_match=all_strict`,
+  so personal memory, each team's memory and outsiders never mix. **Only engineer-confirmed outcomes (verified_success / failed) are
+  retained to team memory**; AI reports in a team are logged as `retain_skipped`; "approved" (untested) fixes are never retained.
+- **Isolation:** every query is filtered by `deps.in_scope()` (team rows by `team_id`; personal rows by `team_id IS NULL AND owner_id`);
+  rows outside the workspace return 404, permitted-to-see but not-to-act returns 403.
+
+## Dashboard performance (measured against the hosted Neon database, ~210 ms per round trip)
+| Endpoint | Before | After (uncached) | After (cached) |
+|---|---|---|---|
+| `GET /analytics` | ~2,700 ms | ~485 ms | ~45 ms |
+| `GET /incidents?limit=8` | ~1,100 ms | ~480 ms | — |
+| `GET /analytics/learning` | — | ~480 ms | ~45 ms |
+Changes: removed `pool_pre_ping` (cost ~900 ms per checkout; replaced with `pool_recycle=180` + a keep-warm ping every 120 s, which also stops
+Neon compute from suspending, at the cost of continuous compute hours); autocommit read sessions for GET routes (no BEGIN round trip;
+writes keep transactions); analytics select only light columns with JSON fields extracted in SQL and run 4 queries concurrently;
+window-function count for incident lists; new indexes on `(team_id, created_at)` / `(owner_id, created_at)` for incidents, investigations,
+resolutions, memory events; per-workspace in-process cache (60 s TTL, bumped on every write in that workspace, so numbers are never stale
+after your own change); the browser keeps the last response per user + workspace and renders it instantly, then refreshes (wiped on sign-out).
+
+## Learning timeline (`/learning`, `GET /analytics/learning`)
+Built only from this workspace's rows: time to fix = incident `occurred_at` → first `verified_success` outcome (negative durations are
+excluded and counted); confidence per investigation (memory vs baseline); weekly verified/failed outcomes; outcomes already in memory
+before each incident. Four comparisons (median time to fix, baseline-vs-memory confidence on the same incidents, fix success share,
+verified-fix reuse) split the history chronologically into halves and are reported as **measured** only when each half has ≥ 3 data
+points; otherwise **insufficient data** with no number or percentage. No improvement figure is ever estimated.
+
 ## Setup
 ```bash
 cp backend/.env.example backend/.env      # fill in values — never commit real keys
@@ -52,12 +87,15 @@ Environment variables (backend only): `DATABASE_URL`, `GROQ_API_KEY`, `GROQ_MODE
 `GET/PATCH/DELETE /incidents/{id}` · `POST /incidents/{id}/investigate {mode: memory|baseline}` ·
 `POST /incidents/{id}/resolutions {action, outcome: approved|verified_success|failed, root_cause, notes}` · `POST /resolutions/{id}/retain` ·
 `GET/POST /incidents/{id}/chat` · `GET /memory/events` · `POST /memory/recall` · `POST /memory/reflect` · `GET /memory/status` ·
-`GET /analytics` · `GET /system/status` · `GET /demo/state` · `POST /demo/scenarios/{key}` · `POST /demo/seed` · `POST /demo/reset`.
+`GET /analytics` · `GET /analytics/learning` · `GET /workspaces` · `GET /workspace` · `POST /teams` · `GET /teams/{id}` ·
+`POST /teams/{id}/invites` · `DELETE /teams/{id}/invites/{invite_id}` · `PATCH|DELETE /teams/{id}/members/{user_id}` · `GET /system/status` · `GET /demo/state` · `POST /demo/scenarios/{key}` · `POST /demo/seed` · `POST /demo/reset`.
 
 ## Database schema
 `users` (Clerk id, profile, memory settings) · `incidents` (ref INC-1001+, owner, severity, status, signature, root cause) ·
 `investigations` (mode, structured result JSON, memories used, tool calls, latency) · `resolution_attempts` (suggested/approved/verified_success/failed, retained, Hindsight doc id) ·
-`memory_events` (audit of every Hindsight call) · `timeline_events` · `chat_messages`. See `backend/migrations/versions/0001_initial.py`.
+`memory_events` (audit of every Hindsight call) · `timeline_events` · `chat_messages` · `teams` · `team_members` (role) · `team_invites`
+(pending/accepted/revoked; one pending per team+email). `team_id` (NULL = personal) on incidents, investigations, resolutions, memory events.
+See `backend/migrations/versions/0001_initial.py` and `0002_teams.py`.
 
 ## Security
 Clerk handles registration, password hashing/validation, email verification and short-lived RS256 JWTs (verified server-side against JWKS).
@@ -67,7 +105,10 @@ structured JSON request logs with request IDs, secrets only in backend environme
 ## Testing
 `cd backend && python -m pytest tests/test_recallx_live.py -n 0` — **live** tests (no mocks): auth (401 no/invalid token), CRUD + validation,
 persistence via a fresh connection, cross-user isolation, Hindsight retain→recall in a new session + isolation, reflect, Groq structured
-investigation, analytics/status. Last run: **9/9 passed** (across two runs). `scripts/live_smoke.py` runs the full 3-incident learning loop.
+investigation, analytics/status. Last run: **9/9 passed**. `tests/test_teams_live.py` — invites, all four roles, grant rules,
+immediate revocation/removal, forged/outsider workspace 404s, personal↔team↔cross-team isolation, team-only Hindsight retain→recall,
+untested fixes never retained, cache freshness after writes, honest insufficient-data learning output. Last run: **11/11 passed**.
+`scripts/timing.py` measures endpoint latency; `scripts/tickets.py` creates headless sign-in tickets. `scripts/live_smoke.py` runs the full 3-incident learning loop.
 Frontend: `yarn typecheck`; Playwright workspace in `tests/`.
 
 ## Demo walkthrough (`/demo`)
@@ -84,6 +125,8 @@ PostgreSQL (`DATABASE_URL`, currently Neon). Migrations run on startup. Clerk pr
 - Hindsight consolidated *observations* can outlive deleted documents, so a "reset" demo may still recall older observations.
 - Gpt-oss occasionally emits malformed tool calls; the agent skips that tool round and continues (recorded in `tool_calls`).
 - Responses are not streamed (Groq strict JSON output cannot be combined with streaming).
-- Hosted DB latency (Neon, ap-southeast-1) adds ~1–3 s to first page loads.
+- Hosted DB latency (Neon, ap-southeast-1): uncached reads are ~0.5 s; the first load after a backend restart is slower while connections open.
+- The analytics/principal caches are in-process — correct for the single backend process used here; multiple workers would need a shared cache.
+- Team deletion and ownership transfer are not implemented. Invites do not send email; the invitee simply signs in.
 
 See `docs/HACKATHON.md` for the Band AI checklist, presentation outline and content-deliverable drafts.

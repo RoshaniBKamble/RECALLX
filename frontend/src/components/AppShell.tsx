@@ -1,7 +1,10 @@
-import { useState } from "react";
-import { Link, NavLink, Navigate, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
 import { Show, UserButton } from "@clerk/react";
-import { AlertOctagon, BarChart3, BrainCircuit, LayoutDashboard, Menu, Settings, Sparkles, UserRound } from "lucide-react";
+import { toast } from "sonner";
+import { AlertOctagon, BarChart3, BrainCircuit, LayoutDashboard, Menu, Settings, Sparkles, TrendingUp, UserRound, Users } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { switchWorkspace, useCan, useWorkspaceId, useWorkspaces } from "@/lib/workspace";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
@@ -25,6 +28,8 @@ const NAV = [
   { to: "/incidents", label: "Incidents", icon: AlertOctagon, id: "nav-incidents-link" },
   { to: "/memory", label: "Memory Explorer", icon: BrainCircuit, id: "nav-memory-link" },
   { to: "/analytics", label: "Analytics", icon: BarChart3, id: "nav-analytics-link" },
+  { to: "/learning", label: "Learning Timeline", icon: TrendingUp, id: "nav-learning-link" },
+  { to: "/team", label: "Teams", icon: Users, id: "nav-team-link" },
   { to: "/demo", label: "Guided Demo", icon: Sparkles, id: "nav-demo-link" },
   { to: "/settings", label: "Settings", icon: Settings, id: "nav-settings-link" },
   { to: "/profile", label: "Profile", icon: UserRound, id: "nav-profile-link" },
@@ -54,8 +59,65 @@ function NavItems({ onNavigate, prefix = "" }: { onNavigate?: () => void; prefix
   );
 }
 
+const ROLE_STYLE: Record<string, string> = {
+  owner: "text-amber-300 border-amber-500/40",
+  admin: "text-violet-300 border-violet-500/40",
+  engineer: "text-cyan-300 border-cyan-500/40",
+  viewer: "text-slate-300 border-slate-500/40",
+};
+
+export function WorkspaceSwitcher() {
+  const ws = useWorkspaceId();
+  const list = useWorkspaces();
+  const { role } = useCan();
+  const nav = useNavigate();
+  const teams = list.data?.teams ?? [];
+  useEffect(() => {
+    if (!list.data) return;
+    list.data.joined.forEach((n) => toast.success(`You joined the team “${n}”`));
+    // a removed membership (or stale selection) falls back to the private workspace
+    if (ws !== "personal" && !list.data.teams.some((t) => t.id === ws)) switchWorkspace("personal");
+  }, [list.data, ws]);
+  return (
+    <div className="flex items-center gap-2">
+      <Select
+        value={ws}
+        onValueChange={(v) => {
+          switchWorkspace(v);
+          nav("/dashboard");
+        }}
+      >
+        <SelectTrigger className="h-8 min-w-40 max-w-56 text-xs" data-testid="workspace-switcher">
+          <SelectValue>{(v) => (v === "personal" ? "Personal workspace" : (teams.find((t) => t.id === v)?.name ?? "Team"))}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="personal" data-testid="workspace-option-personal">Personal workspace</SelectItem>
+          {teams.map((t) => (
+            <SelectItem key={t.id} value={t.id} data-testid={`workspace-option-${t.id}`}>
+              {t.name} · {t.role}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {role && (
+        <span className={cn("hidden sm:inline rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider", ROLE_STYLE[role])} data-testid="workspace-role-badge">
+          {ws === "personal" ? "private" : role}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Keyed by workspace: switching remounts the whole shell, so every query is re-created and refetched
+// with the new X-Workspace header and nothing from the previous workspace can stay on screen.
 export default function AppShell() {
+  const ws = useWorkspaceId();
+  return <ShellInner key={ws} />;
+}
+
+function ShellInner() {
   const [open, setOpen] = useState(false);
+  const { can } = useCan();
   return (
     <>
       <Show when="signed-out">
@@ -96,14 +158,15 @@ export default function AppShell() {
                 <div className="lg:hidden">
                   <Logo compact />
                 </div>
+                <WorkspaceSwitcher />
                 <div className="ml-auto flex items-center gap-3">
-                  <Link
+                  {can("incident:write") && <Link
                     to="/incidents/new"
                     data-testid="header-create-incident-btn"
                     className="rounded-md bg-red-600 hover:bg-red-500 px-3.5 py-1.5 text-xs font-medium text-white shadow-md transition-colors"
                   >
                     Report Incident
-                  </Link>
+                  </Link>}
                   <div data-testid="user-menu">
                     <UserButton />
                   </div>

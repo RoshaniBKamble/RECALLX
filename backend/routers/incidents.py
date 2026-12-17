@@ -6,29 +6,33 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from deps import ai_rate_limit, current_user
-from lib.pg import get_session
+from deps import Principal, ai_rate_limit, in_scope, require
+from lib import cache
+from lib.pg import get_read_session, get_session
 from models.schemas import (ChatMessageOut, ChatRequest, IncidentCreate, IncidentDetail, IncidentList, IncidentOut,
                             IncidentUpdate, InvestigateRequest, InvestigateResponse, InvestigationOut, RelatedIncident,
                             ResolutionCreate, ResolutionOut, ResolutionResponse, TimelineOut)
-from models.tables import ChatMessage, Incident, Investigation, MemoryEvent, ResolutionAttempt, TimelineEvent, User
+from models.tables import ChatMessage, Incident, Investigation, MemoryEvent, ResolutionAttempt, TimelineEvent
 from services import agent, hindsight, learning
 
 router = APIRouter(tags=["incidents"])
 log = logging.getLogger("recallx.incidents")
 
 
-async def owned_incident(db: AsyncSession, user: User, incident_id: str) -> Incident:
-    inc = await db.scalar(select(Incident).where(Incident.id == incident_id, Incident.owner_id == user.id))
+async def scoped_incident(db: AsyncSession, p: Principal, incident_id: str) -> Incident:
+    """Load an incident only if it is in the caller's active workspace (else 404 — existence is not leaked)."""
+    inc = await db.scalar(select(Incident).where(Incident.id == incident_id, in_scope(Incident, p)))
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
     return inc
 
 
-async def create_incident_row(db: AsyncSession, user: User, body: IncidentCreate, **extra) -> Incident:
+async def create_incident_row(db: AsyncSession, p: Principal, body: IncidentCreate, **extra) -> Incident:
     data = body.model_dump()
     data["occurred_at"] = data["occurred_at"] or datetime.now(timezone.utc)
-    inc = Incident(owner_id=user.id, status="new", **data, **extra)
+    user = p.user
+    # owner and workspace are stamped from the server-side principal, never from the request body
+    inc = Incident(owner_id=user.id, team_id=p.team_id, status="new", **data, **extra)
     db.add(inc)
     await db.flush()
     inc.error_signature = agent.extract_signature(inc)
@@ -41,9 +45,9 @@ async def create_incident_row(db: AsyncSession, user: User, body: IncidentCreate
 async def list_incidents(
     q: str | None = Query(None, max_length=200), severity: str | None = None, status: str | None = None,
     service: str | None = None, limit: int = Query(100, le=500), offset: int = 0,
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_session),
+    p: Principal = Depends(require("incident:read")), db: AsyncSession = Depends(get_read_session),
 ):
-    stmt = select(Incident).where(Incident.owner_id == user.id)
+    stmt = select(Incident).where(in_scope(Incident, p))
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Incident.title.ilike(like), Incident.description.ilike(like),
@@ -54,27 +58,31 @@ async def list_incidents(
         stmt = stmt.where(Incident.status == status)
     if service:
         stmt = stmt.where(Incident.service == service)
-    total = await db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = (await db.scalars(stmt.order_by(Incident.created_at.desc()).limit(limit).offset(offset))).all()
-    return IncidentList(items=[IncidentOut.model_validate(r) for r in rows], total=total or 0)
+    # one round trip: the window count gives the filtered total alongside the page
+    res = (await db.execute(stmt.add_columns(func.count().over().label("total"))
+                            .order_by(Incident.created_at.desc()).limit(limit).offset(offset))).all()
+    total = res[0].total if res else (await db.scalar(select(func.count()).select_from(stmt.subquery())) if offset else 0)
+    return IncidentList(items=[IncidentOut.model_validate(r[0]) for r in res], total=total or 0)
 
 
 @router.get("/incidents/services", response_model=list[str])
-async def list_services(user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
-    rows = await db.scalars(select(Incident.service).where(Incident.owner_id == user.id).distinct())
+async def list_services(p: Principal = Depends(require("incident:read")), db: AsyncSession = Depends(get_read_session)):
+    rows = await db.scalars(select(Incident.service).where(in_scope(Incident, p)).distinct())
     return sorted(rows.all())
 
 
 @router.post("/incidents", response_model=IncidentOut, status_code=201)
-async def create_incident(body: IncidentCreate, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
-    inc = await create_incident_row(db, user, body)
-    log.info("incident created ref=%s owner=%s", inc.ref, user.id)
+async def create_incident(body: IncidentCreate, p: Principal = Depends(require("incident:write")),
+                          db: AsyncSession = Depends(get_session)):
+    inc = await create_incident_row(db, p, body)
+    log.info("incident created ref=%s owner=%s team=%s", inc.ref, p.user.id, p.team_id)
     return inc
 
 
 @router.get("/incidents/{incident_id}", response_model=IncidentDetail)
-async def get_incident(incident_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+async def get_incident(incident_id: str, p: Principal = Depends(require("incident:read")),
+                       db: AsyncSession = Depends(get_read_session)):
+    inc = await scoped_incident(db, p, incident_id)
     invs = (await db.scalars(select(Investigation).where(Investigation.incident_id == inc.id)
                              .order_by(Investigation.created_at.desc()))).all()
     res = (await db.scalars(select(ResolutionAttempt).where(ResolutionAttempt.incident_id == inc.id)
@@ -88,7 +96,7 @@ async def get_incident(incident_id: str, user: User = Depends(current_user), db:
         refs = [r.get("incident_ref", "") for r in latest_mem.result.get("related_incidents", [])]
         nums = [int(x.split("-")[1]) for x in refs if x.startswith("INC-") and x.split("-")[1].isdigit()]
         found = {i.ref: i for i in (await db.scalars(select(Incident).where(
-            Incident.owner_id == user.id, Incident.ref.in_(nums)))).all()} if nums else {}
+            in_scope(Incident, p), Incident.ref.in_(nums)))).all()} if nums else {}
         for r in latest_mem.result.get("related_incidents", []):
             ref = r.get("incident_ref", "")
             num = int(ref.split("-")[1]) if ref.startswith("INC-") and ref.split("-")[1].isdigit() else None
@@ -104,9 +112,9 @@ async def get_incident(incident_id: str, user: User = Depends(current_user), db:
 
 
 @router.patch("/incidents/{incident_id}", response_model=IncidentOut)
-async def update_incident(incident_id: str, body: IncidentUpdate, user: User = Depends(current_user),
+async def update_incident(incident_id: str, body: IncidentUpdate, p: Principal = Depends(require("incident:write")),
                           db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+    inc = await scoped_incident(db, p, incident_id)
     changes = body.model_dump(exclude_unset=True)
     for k, v in changes.items():
         if v is not None:
@@ -122,22 +130,27 @@ async def update_incident(incident_id: str, body: IncidentUpdate, user: User = D
 
 
 @router.delete("/incidents/{incident_id}", status_code=204)
-async def delete_incident(incident_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+async def delete_incident(incident_id: str, p: Principal = Depends(require("incident:read")),
+                          db: AsyncSession = Depends(get_session)):
+    inc = await scoped_incident(db, p, incident_id)
+    if not (p.can("incident:delete_any") or (p.can("incident:delete_own") and inc.owner_id == p.user.id)):
+        raise HTTPException(status_code=403, detail=f"Your role ({p.role}) cannot delete this incident")
     docs = (await db.scalars(select(MemoryEvent.document_id).where(
         MemoryEvent.incident_id == inc.id, MemoryEvent.operation == "retain",
         MemoryEvent.status == "success"))).all()
     for doc in set(d for d in docs if d):
-        await hindsight.delete_document(db, owner_id=user.id, document_id=doc)
+        await hindsight.delete_document(db, owner_id=p.user.id, team_id=inc.team_id, document_id=doc)
+    cache.bump(cache.scope_key(inc.owner_id, inc.team_id))
     await db.delete(inc)
     await db.commit()
     return Response(status_code=204)
 
 
 @router.post("/incidents/{incident_id}/investigate", response_model=InvestigateResponse)
-async def investigate(incident_id: str, body: InvestigateRequest, user: User = Depends(ai_rate_limit),
+async def investigate(incident_id: str, body: InvestigateRequest, p: Principal = Depends(ai_rate_limit),
                       db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+    inc = await scoped_incident(db, p, incident_id)
+    user = p.user
     try:
         out = await agent.investigate(db, user, inc, body.mode)
     except agent.AgentError as exc:
@@ -146,7 +159,7 @@ async def investigate(incident_id: str, body: InvestigateRequest, user: User = D
     except hindsight.HindsightError as exc:
         await db.commit()
         raise HTTPException(status_code=502, detail=f"Memory recall failed: {exc}")
-    inv = Investigation(incident_id=inc.id, owner_id=user.id, mode=body.mode, result=out["result"],
+    inv = Investigation(incident_id=inc.id, owner_id=user.id, team_id=inc.team_id, mode=body.mode, result=out["result"],
                         memories_used=out["memories_used"], recall_query=out["recall_query"],
                         tool_calls=out["tool_calls"], model=out["model"], latency_ms=out["latency_ms"])
     db.add(inv)
@@ -157,11 +170,15 @@ async def investigate(incident_id: str, body: InvestigateRequest, user: User = D
                       f"{'Memory-informed' if body.mode == 'memory' else 'Baseline (no memory)'} investigation — "
                       f"{len(out['memories_used'])} memories recalled, confidence {out['result']['confidence_percent']}%")
     if out["result"].get("suggested_resolution"):
-        db.add(ResolutionAttempt(incident_id=inc.id, owner_id=user.id, investigation_id=inv.id,
+        db.add(ResolutionAttempt(incident_id=inc.id, owner_id=user.id, team_id=inc.team_id, investigation_id=inv.id,
                                  action=out["result"]["suggested_resolution"], outcome="suggested"))
     await db.commit()
     retained, retain_error = False, None
-    if body.mode == "memory" and user.auto_retain_reports:
+    if body.mode == "memory" and inc.team_id:
+        learning.timeline(db, inc, "retain_skipped",
+                          "Report not retained: team memory stores only engineer-verified or failed outcomes")
+        await db.commit()
+    elif body.mode == "memory" and learning.may_retain_report(inc, user):
         try:
             await learning.retain_report(db, user, inc, inv)
             learning.timeline(db, inc, "retain", "Incident report retained in Hindsight (marked unverified)")
@@ -174,12 +191,13 @@ async def investigate(incident_id: str, body: InvestigateRequest, user: User = D
 
 
 @router.post("/incidents/{incident_id}/resolutions", response_model=ResolutionResponse, status_code=201)
-async def add_resolution(incident_id: str, body: ResolutionCreate, user: User = Depends(current_user),
+async def add_resolution(incident_id: str, body: ResolutionCreate, p: Principal = Depends(require("resolution:record")),
                          db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+    inc = await scoped_incident(db, p, incident_id)
+    user = p.user
     if body.outcome == "verified_success" and len(body.root_cause.strip()) < 3:
         raise HTTPException(status_code=422, detail="A verified resolution needs the confirmed root cause")
-    att = ResolutionAttempt(incident_id=inc.id, owner_id=user.id, **body.model_dump())
+    att = ResolutionAttempt(incident_id=inc.id, owner_id=user.id, team_id=inc.team_id, **body.model_dump())
     db.add(att)
     label = {"approved": "approved for testing", "verified_success": "VERIFIED as successful", "failed": "marked FAILED"}
     learning.timeline(db, inc, f"resolution_{body.outcome}", f"Resolution {label[body.outcome]}: {body.action[:160]}")
@@ -201,14 +219,16 @@ async def add_resolution(incident_id: str, body: ResolutionCreate, user: User = 
 
 
 @router.post("/resolutions/{resolution_id}/retain", response_model=ResolutionResponse)
-async def retry_retain(resolution_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
+async def retry_retain(resolution_id: str, p: Principal = Depends(require("resolution:record")),
+                       db: AsyncSession = Depends(get_session)):
+    user = p.user
     att = await db.scalar(select(ResolutionAttempt).where(ResolutionAttempt.id == resolution_id,
-                                                          ResolutionAttempt.owner_id == user.id))
+                                                          in_scope(ResolutionAttempt, p)))
     if not att:
         raise HTTPException(status_code=404, detail="Resolution not found")
     if att.outcome not in ("verified_success", "failed"):
         raise HTTPException(status_code=409, detail="Only verified or failed outcomes are retained")
-    inc = await owned_incident(db, user, att.incident_id)
+    inc = await scoped_incident(db, p, att.incident_id)
     try:
         att.hindsight_document_id = await learning.retain_outcome(db, user, inc, att)
         att.retained = True
@@ -220,17 +240,19 @@ async def retry_retain(resolution_id: str, user: User = Depends(current_user), d
 
 
 @router.get("/incidents/{incident_id}/chat", response_model=list[ChatMessageOut])
-async def chat_history(incident_id: str, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+async def chat_history(incident_id: str, p: Principal = Depends(require("incident:read")),
+                       db: AsyncSession = Depends(get_read_session)):
+    inc = await scoped_incident(db, p, incident_id)
     rows = (await db.scalars(select(ChatMessage).where(ChatMessage.incident_id == inc.id)
                              .order_by(ChatMessage.created_at.asc()))).all()
     return rows
 
 
 @router.post("/incidents/{incident_id}/chat", response_model=ChatMessageOut)
-async def chat(incident_id: str, body: ChatRequest, user: User = Depends(ai_rate_limit),
+async def chat(incident_id: str, body: ChatRequest, p: Principal = Depends(ai_rate_limit),
                db: AsyncSession = Depends(get_session)):
-    inc = await owned_incident(db, user, incident_id)
+    inc = await scoped_incident(db, p, incident_id)
+    user = p.user
     history = [{"role": m.role, "content": m.content} for m in (await db.scalars(
         select(ChatMessage).where(ChatMessage.incident_id == inc.id).order_by(ChatMessage.created_at.asc()))).all()]
     latest = await db.scalar(select(Investigation).where(Investigation.incident_id == inc.id)

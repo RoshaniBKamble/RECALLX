@@ -75,7 +75,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_service_history",
-            "description": "List this engineer's previous incidents for a service from the incident database, with status and any confirmed root cause.",
+            "description": "List previous incidents in this workspace for a service from the incident database, with status and any confirmed root cause.",
             "parameters": {
                 "type": "object",
                 "properties": {"service": {"type": "string"}},
@@ -175,10 +175,12 @@ def _mem_for_prompt(m: dict) -> dict:
             "service": md.get("service"), "relevance": (m.get("scores") or {}).get("final")}
 
 
-async def _service_history(db: AsyncSession, owner_id: str, service: str, exclude_id: str) -> list[dict]:
+async def _service_history(db: AsyncSession, inc: Incident, service: str) -> list[dict]:
+    """Prior incidents for a service, restricted to the investigated incident's own workspace."""
+    scope = Incident.team_id == inc.team_id if inc.team_id else (Incident.team_id.is_(None) & (Incident.owner_id == inc.owner_id))
     rows = (await db.scalars(
-        select(Incident).where(Incident.owner_id == owner_id, Incident.service.ilike(service.strip()[:120]),
-                               Incident.id != exclude_id).order_by(Incident.created_at.desc()).limit(8)
+        select(Incident).where(scope, Incident.service.ilike(service.strip()[:120]),
+                               Incident.id != inc.id).order_by(Incident.created_at.desc()).limit(8)
     )).all()
     return [{"incident_ref": f"INC-{r.ref}", "title": r.title, "status": r.status, "severity": r.severity,
              "error_signature": r.error_signature, "confirmed_root_cause": r.root_cause,
@@ -211,7 +213,7 @@ async def investigate(db: AsyncSession, user: User, inc: Incident, mode: str) ->
 
     if mode == "memory":
         recall_query = f"{inc.title}. Service {inc.service}. {inc.error_signature}. {inc.error_message[:300]}"
-        add(await hindsight.recall(db, owner_id=user.id, query=recall_query, incident_id=inc.id,
+        add(await hindsight.recall(db, owner_id=user.id, team_id=inc.team_id, query=recall_query, incident_id=inc.id,
                                    budget=user.recall_budget, purpose="investigation"))
         messages = [
             {"role": "system", "content": SYSTEM},
@@ -242,12 +244,12 @@ async def investigate(db: AsyncSession, user: User, inc: Incident, mode: str) ->
                     args = {}
                 if tc.function.name == "search_incident_memory" and str(args.get("query", "")).strip():
                     q = str(args["query"])[:500]
-                    res = await hindsight.recall(db, owner_id=user.id, query=q, incident_id=inc.id,
+                    res = await hindsight.recall(db, owner_id=user.id, team_id=inc.team_id, query=q, incident_id=inc.id,
                                                  budget=user.recall_budget, purpose="agent_tool")
                     add(res)
                     output = [_mem_for_prompt(m) for m in res if m["id"] in memories]
                 elif tc.function.name == "get_service_history" and str(args.get("service", "")).strip():
-                    output = await _service_history(db, user.id, str(args["service"]), inc.id)
+                    output = await _service_history(db, inc, str(args["service"]))
                 else:
                     output = {"error": "unknown tool or missing arguments"}
                 tool_calls.append({"tool": tc.function.name, "arguments": args,
@@ -256,7 +258,7 @@ async def investigate(db: AsyncSession, user: User, inc: Incident, mode: str) ->
     ranked = sorted(memories.values(), key=lambda m: -((m.get("scores") or {}).get("final") or 0))[:MAX_PROMPT_MEMORIES]
     memories = {m["id"]: m for m in ranked}
     evidence = [_mem_for_prompt(m) for m in ranked]
-    service_hist = await _service_history(db, user.id, inc.service, inc.id) if mode == "memory" else []
+    service_hist = await _service_history(db, inc, inc.service) if mode == "memory" else []
     final_user = ("Incident:\n" + incident_prompt(inc) + (
         "\n\nHindsight memories (cite memory_id values exactly):\n" + json.dumps(evidence)
         + "\n\nService history from the incident database:\n" + json.dumps(service_hist, indent=1)
@@ -305,7 +307,7 @@ async def investigate(db: AsyncSession, user: User, inc: Incident, mode: str) ->
 
 async def chat(db: AsyncSession, user: User, inc: Incident, latest: dict | None, history: list[dict], message: str) -> dict:
     client = _client()
-    memories = await hindsight.recall(db, owner_id=user.id, query=f"{message} (incident: {inc.title}, service {inc.service})",
+    memories = await hindsight.recall(db, owner_id=user.id, team_id=inc.team_id, query=f"{message} (incident: {inc.title}, service {inc.service})",
                                       incident_id=inc.id, budget=user.recall_budget, purpose="workspace_chat")
     memories = [m for m in memories if (m.get("metadata") or {}).get("incident_id") != inc.id][:8]
     msgs = [{"role": "system", "content": SYSTEM + "\nYou are now answering an engineer's follow-up question in the investigation workspace."}]

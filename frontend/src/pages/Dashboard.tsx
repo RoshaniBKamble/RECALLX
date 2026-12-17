@@ -4,24 +4,33 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { PageHeader } from "@/components/AppShell";
 import { EmptyState, OpBadge, SeverityBadge, Stat, StatusBadge } from "@/components/bits";
 import { buttonVariants } from "@/components/ui/button";
-import { apiGet } from "@/lib/api";
+import { persistedQuery } from "@/lib/persist";
+import { useCan, useCurrentWorkspace } from "@/lib/workspace";
 import { fmtDate, incRef } from "@/lib/format";
 import type { AnalyticsOut, IncidentList, MemoryEventOut, MemoryStatus } from "@/lib/types";
 
 export const tooltipStyle = { background: "#0E1424", border: "1px solid #1E2A45", borderRadius: 8, fontSize: 12 };
 
 export default function Dashboard() {
-  const a = useQuery({ queryKey: ["analytics"], queryFn: () => apiGet<AnalyticsOut>("/analytics") });
-  const inc = useQuery({ queryKey: ["incidents", "recent"], queryFn: () => apiGet<IncidentList>("/incidents?limit=6") });
-  const ev = useQuery({ queryKey: ["memory-events", "recent"], queryFn: () => apiGet<MemoryEventOut[]>("/memory/events?limit=8") });
-  const ms = useQuery({ queryKey: ["memory-status"], queryFn: () => apiGet<MemoryStatus>("/memory/status") });
+  // persisted: the last numbers render instantly, then refresh from the database in the background
+  const a = useQuery(persistedQuery<AnalyticsOut>(["analytics"], "/analytics"));
+  const inc = useQuery(persistedQuery<IncidentList>(["incidents", "recent"], "/incidents?limit=6"));
+  const ev = useQuery(persistedQuery<MemoryEventOut[]>(["memory-events", "recent"], "/memory/events?limit=8"));
+  const ms = useQuery(persistedQuery<MemoryStatus>(["memory-status"], "/memory/status"));
+  const cur = useCurrentWorkspace();
+  const { can } = useCan();
   const d = a.isError ? undefined : a.data;
   const mem = d?.modes.find((m) => m.mode === "memory");
   return (
     <div data-testid="dashboard-page-root">
-      <PageHeader kicker="Command overview" title="Incident intelligence" testId="dashboard-title">
+      <PageHeader kicker={cur.data?.team_name ? `Team · ${cur.data.team_name}` : "Command overview · personal"} title="Incident intelligence" testId="dashboard-title">
+        {d && (
+          <span className="text-[11px] font-mono text-muted-foreground" data-testid="dashboard-freshness">
+            {a.isFetching ? "refreshing…" : `live · ${fmtDate(d.computed_at)}`}
+          </span>
+        )}
         <Link to="/demo" className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="dashboard-demo-link">Guided demo</Link>
-        <Link to="/incidents/new" className={buttonVariants({ size: "sm" })} data-testid="dashboard-new-incident-link">New incident</Link>
+        {can("incident:write") && <Link to="/incidents/new" className={buttonVariants({ size: "sm" })} data-testid="dashboard-new-incident-link">New incident</Link>}
       </PageHeader>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Stat label="Total incidents" value={d?.total ?? "—"} accent="text-slate-100" testId="metric-total" />

@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiGet, apiPost } from "@/lib/api";
+import { persistedQuery } from "@/lib/persist";
+import { useCan } from "@/lib/workspace";
 import { errMsg, fmtDate } from "@/lib/format";
 import type { AnalyticsOut, Memory, MemoryEventOut, MemoryStatus, RecallResponse, ReflectResponse } from "@/lib/types";
 import { tooltipStyle } from "@/pages/Dashboard";
@@ -30,6 +32,7 @@ export function MemoryExplorer() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["memory-events"] }); qc.invalidateQueries({ queryKey: ["memory-status"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
+  const { can } = useCan();
   const retained = (events.data ?? []).filter((e) => e.operation === "retain" && e.status === "success");
   const s = status.data;
   return (
@@ -57,7 +60,7 @@ export function MemoryExplorer() {
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search memories by error signature, symptom, service…" data-testid="memory-search-input" />
             <Button type="submit" disabled={recall.isPending || query.trim().length < 2} data-testid="memory-search-btn">{recall.isPending ? "Recalling…" : "Recall"}</Button>
           </form>
-          <p className="text-[11px] text-muted-foreground">Live Hindsight recall (semantic + keyword + graph + temporal), filtered to your memories only. Expand “Why recalled” for the retrieval scores.</p>
+          <p className="text-[11px] text-muted-foreground">Live Hindsight recall (semantic + keyword + graph + temporal), filtered to the active workspace only (your private memory, or the selected team’s shared memory). Expand “Why recalled” for the retrieval scores.</p>
           {recall.data && (recall.data.results.length === 0 ? <EmptyState title="No memories matched" testId="memory-recall-empty" /> : (
             <div className="grid md:grid-cols-2 gap-3" data-testid="memory-recall-results">{recall.data.results.map((m) => <MemoryCard key={m.id} m={m} />)}</div>
           ))}
@@ -65,8 +68,9 @@ export function MemoryExplorer() {
         <TabsContent value="reflect" className="mt-4 space-y-3">
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); reflect.mutate(); }}>
             <Input value={rq} onChange={(e) => setRq(e.target.value)} data-testid="memory-reflect-input" />
-            <Button type="submit" disabled={reflect.isPending || rq.trim().length < 2} className="bg-amber-600 hover:bg-amber-500" data-testid="memory-reflect-btn">{reflect.isPending ? "Reflecting…" : "Reflect"}</Button>
+            <Button type="submit" disabled={!can("ai:use") || reflect.isPending || rq.trim().length < 2} className="bg-amber-600 hover:bg-amber-500" data-testid="memory-reflect-btn">{reflect.isPending ? "Reflecting…" : "Reflect"}</Button>
           </form>
+          {!can("ai:use") && <p className="text-[11px] text-muted-foreground" data-testid="memory-reflect-viewer-note">Viewers can recall team memory but cannot run AI reflection.</p>}
           {reflect.data && (
             <div className="rounded-lg border border-amber-500/30 bg-card/80 p-4 space-y-3" data-testid="memory-reflect-result">
               <div className="prose prose-invert prose-sm max-w-none text-sm text-slate-200"><Markdown>{reflect.data.text}</Markdown></div>
@@ -110,7 +114,7 @@ export function MemoryExplorer() {
 const PIE = ["#EF4444", "#F97316", "#EAB308", "#38BDF8"];
 
 export function AnalyticsPage() {
-  const a = useQuery({ queryKey: ["analytics"], queryFn: () => apiGet<AnalyticsOut>("/analytics") });
+  const a = useQuery(persistedQuery<AnalyticsOut>(["analytics"], "/analytics"));
   const d = a.isError ? undefined : a.data;
   const card = "rounded-lg border border-border bg-card/80 p-4";
   return (

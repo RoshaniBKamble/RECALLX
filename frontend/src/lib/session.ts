@@ -3,6 +3,7 @@
 import { queryClient } from "./queryClient";
 import { apiPost, setAuthTokenGetter } from "./api";
 import type { TokenGetter } from "./api";
+import { clearPersisted } from "./persist";
 
 export type SignOutHandler = (redirectTo: string) => Promise<unknown>;
 
@@ -24,6 +25,7 @@ export function beginSession(): void {
 
 // Call from every sign-out control; clears cached account data before leaving the session.
 export async function endSession(redirectTo: string = "/login"): Promise<void> {
+  clearPersisted();
   if (customSignOut) {
     // Clear before and after so the auth provider owns navigation without leaking cached data.
     queryClient.clear();

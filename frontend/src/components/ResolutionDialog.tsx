@@ -9,6 +9,7 @@ import { apiPost } from "@/lib/api";
 import { errMsg } from "@/lib/format";
 import type { ResolutionCreate, ResolutionResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/lib/workspace";
 
 const OUTCOMES: { v: ResolutionCreate["outcome"]; label: string; hint: string }[] = [
   { v: "verified_success", label: "Verified — it fixed the incident", hint: "Retained in Hindsight as confirmed knowledge" },
@@ -21,6 +22,7 @@ export default function ResolutionDialog({ incidentId, suggested, investigationI
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const { can, ready } = useCan();
   const [form, setForm] = useState<ResolutionCreate>({ action: suggested ?? "", outcome: "verified_success", root_cause: "", notes: "", investigation_id: investigationId ?? null });
   const m = useMutation({
     mutationFn: (b: ResolutionCreate) => apiPost<ResolutionResponse>(`/incidents/${incidentId}/resolutions`, b),
@@ -37,6 +39,8 @@ export default function ResolutionDialog({ incidentId, suggested, investigationI
     onError: (e) => toast.error(errMsg(e)),
   });
   const needsCause = form.outcome === "verified_success";
+  if (ready && !can("resolution:record"))
+    return <p className="text-[11px] text-muted-foreground" data-testid="resolution-viewer-note">Viewers cannot record resolution outcomes.</p>;
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setForm((f) => ({ ...f, action: f.action || suggested || "", investigation_id: investigationId ?? null })); }}>
       <DialogTrigger render={<Button className="bg-emerald-600 hover:bg-emerald-500 text-white" data-testid="confirm-resolution-modal-btn" />}>

@@ -41,6 +41,8 @@ export type IncidentUpdate = Partial<IncidentCreate> & { status?: Status };
 export interface IncidentOut {
   id: string;
   ref: number;
+  team_id: string | null;
+  owner_id: string;
   title: string;
   description: string;
   error_message: string;
@@ -261,6 +263,7 @@ export interface AnalyticsOut {
   recurring_signatures: CountItem[];
   modes: ModeStats[];
   avg_recall_latency_ms: number;
+  computed_at: string;
 }
 
 export interface ServiceStatus {
@@ -276,4 +279,123 @@ export interface DemoState {
   incidents: IncidentOut[];
   investigations: InvestigationOut[];
   resolutions: ResolutionOut[];
+}
+
+// ---------------- teams & workspaces (mirror backend/models/schemas.py) ----------------
+export type TeamRole = "owner" | "admin" | "engineer" | "viewer";
+export type GrantableRole = "admin" | "engineer" | "viewer";
+
+export interface WorkspaceTeam {
+  id: string;
+  name: string;
+  role: TeamRole;
+  member_count: number;
+}
+
+export interface WorkspacesOut {
+  teams: WorkspaceTeam[];
+  joined: string[];
+}
+
+export interface CurrentWorkspace {
+  workspace: string;
+  team_name: string | null;
+  role: TeamRole;
+  permissions: string[];
+}
+
+export interface TeamCreate {
+  name: string;
+}
+
+export interface MemberOut {
+  user_id: string;
+  display_name: string;
+  email: string | null;
+  role: TeamRole;
+  joined_at: string;
+}
+
+export interface InviteOut {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  created_at: string;
+}
+
+export interface TeamDetail {
+  id: string;
+  name: string;
+  my_role: TeamRole;
+  members: MemberOut[];
+  invites: InviteOut[];
+}
+
+export interface InviteCreate {
+  email: string;
+  role: GrantableRole;
+}
+
+export interface RoleUpdate {
+  role: GrantableRole;
+}
+
+// ---------------- learning timeline ----------------
+export interface ResolvedPoint {
+  incident_id: string;
+  ref: string;
+  title: string;
+  resolved_at: string;
+  ttr_minutes: number;
+  learned_before: number;
+  confidence: number | null;
+  memories_used: number | null;
+  basis: string | null;
+}
+
+export interface InvestigationPoint {
+  ref: string;
+  created_at: string;
+  mode: string;
+  confidence: number;
+  memories_used: number;
+  basis: string;
+  learned_before: number;
+}
+
+export interface WeekPoint {
+  week: string;
+  verified_fixes: number;
+  failed_fixes: number;
+  median_ttr_minutes: number | null;
+  avg_confidence_memory: number | null;
+  avg_confidence_baseline: number | null;
+  investigations: number;
+}
+
+export interface Comparison {
+  key: string;
+  label: string;
+  status: "measured" | "insufficient_data";
+  unit: string;
+  direction: "lower_is_better" | "higher_is_better";
+  n_before: number;
+  n_after: number;
+  before: number | null;
+  after: number | null;
+  delta: number | null;
+  change_pct: number | null;
+  note: string;
+}
+
+export interface LearningOut {
+  resolved: ResolvedPoint[];
+  investigations: InvestigationPoint[];
+  weeks: WeekPoint[];
+  comparisons: Comparison[];
+  learned_total: number;
+  excluded_invalid: number;
+  min_sample: number;
+  computed_at: string;
 }

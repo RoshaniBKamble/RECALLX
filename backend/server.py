@@ -15,8 +15,8 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 from clerk_auth import clerk_router  # noqa: E402
-from lib.pg import engine, run_migrations  # noqa: E402
-from routers import incidents, platform  # noqa: E402
+from lib.pg import engine, keep_warm, run_migrations  # noqa: E402
+from routers import incidents, platform, teams  # noqa: E402
 
 
 class JsonFormatter(logging.Formatter):
@@ -38,7 +38,9 @@ logger = logging.getLogger("recallx")
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(run_migrations)
     logger.info("database migrations applied")
+    warm = asyncio.create_task(keep_warm())
     yield
+    warm.cancel()
     await engine.dispose()
 
 
@@ -60,6 +62,7 @@ async def health():
 
 api_router.include_router(incidents.router)
 api_router.include_router(platform.router)
+api_router.include_router(teams.router)
 
 
 @app.middleware("http")
