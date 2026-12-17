@@ -16,7 +16,7 @@ load_dotenv(ROOT_DIR / ".env")
 
 from clerk_auth import clerk_router  # noqa: E402
 from lib.pg import engine, keep_warm, run_migrations  # noqa: E402
-from routers import incidents, platform, teams  # noqa: E402
+from routers import incidents, platform, reviews, teams  # noqa: E402
 
 
 class JsonFormatter(logging.Formatter):
@@ -63,6 +63,7 @@ async def health():
 api_router.include_router(incidents.router)
 api_router.include_router(platform.router)
 api_router.include_router(teams.router)
+api_router.include_router(reviews.router)
 
 
 @app.middleware("http")

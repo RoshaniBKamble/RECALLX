@@ -11,6 +11,7 @@ import { AnalyticsPage, MemoryExplorer } from "@/pages/MemoryAnalytics";
 import { DemoPage, ProfilePage, SettingsPage } from "@/pages/More";
 import TeamPage from "@/pages/Team";
 import LearningPage from "@/pages/Learning";
+import ReviewsPage from "@/pages/Reviews";
 
 // One <Route> per page; BrowserRouter already wraps this in main.tsx.
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/learning" element={<LearningPage />} />
           <Route path="/team" element={<TeamPage />} />
+          <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/demo" element={<DemoPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/profile" element={<ProfilePage />} />

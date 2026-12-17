@@ -13,6 +13,7 @@ import { apiGet, apiPost } from "@/lib/api";
 import { errMsg, fmtDate, incRef } from "@/lib/format";
 import type { ChatMessageOut, IncidentDetail, InvestigateResponse } from "@/lib/types";
 import { useCan } from "@/lib/workspace";
+import SimilarAlert from "@/components/SimilarAlert";
 
 export default function Workspace() {
   const { id = "" } = useParams();
@@ -47,6 +48,8 @@ export default function Workspace() {
   const busy = inv.isPending || ask.isPending;
 
   return (
+    <>
+    {d && <SimilarAlert inc={d.incident} />}
     <div className="grid xl:grid-cols-[300px_1fr_360px] gap-5" data-testid="ai-workspace-root">
       <aside className="space-y-4">
         <div className="rounded-lg border border-border bg-card/80 p-4">
@@ -122,5 +125,6 @@ export default function Workspace() {
         )}
       </aside>
     </div>
+    </>
   );
 }

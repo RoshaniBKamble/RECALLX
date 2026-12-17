@@ -172,6 +172,28 @@ async def delete_document(db: AsyncSession, *, owner_id: str, document_id: str, 
     return ok
 
 
+async def list_document_ids(*, tag: str) -> list[str]:
+    """Document ids carrying `tag` (Hindsight's documents index, paged)."""
+    import urllib.parse
+    ids: list[str] = []
+    offset = 0
+    while True:
+        q = urllib.parse.urlencode([("tags", tag), ("tags_match", "all_strict"), ("limit", "100"), ("offset", str(offset))])
+        page = await _request("GET", f"/documents?{q}", timeout=30)
+        items = page.get("items", [])
+        ids += [d.get("id") or d.get("document_id") for d in items if d.get("id") or d.get("document_id")]
+        if len(items) < 100:
+            return ids
+        offset += 100
+
+
+async def count_units(*, tag: str) -> int:
+    """Memory units (facts and observations) still tagged `tag` — used to verify a deletion."""
+    import urllib.parse
+    q = urllib.parse.urlencode([("tags", tag), ("tags_match", "all_strict"), ("limit", "1")])
+    return int((await _request("GET", f"/graph?{q}", timeout=30)).get("total_units", 0))
+
+
 async def ping() -> dict:
     t0 = time.perf_counter()
     try:

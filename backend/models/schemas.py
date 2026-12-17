@@ -74,6 +74,7 @@ class IncidentOut(Orm):
     ref: int
     team_id: str | None
     owner_id: str
+    assignee_id: str | None
     title: str
     description: str
     error_message: str
@@ -164,12 +165,24 @@ class RelatedIncident(BaseModel):
     memory_ids: list[str]
 
 
+class HandoffOut(BaseModel):
+    id: str
+    from_user_id: str
+    from_name: str
+    to_user_id: str
+    to_name: str
+    note: str
+    created_at: datetime
+
+
 class IncidentDetail(BaseModel):
     incident: IncidentOut
     investigations: list[InvestigationOut]
     resolutions: list[ResolutionOut]
     timeline: list[TimelineOut]
     related: list[RelatedIncident]
+    handoffs: list[HandoffOut]
+    assignee_name: str | None
 
 
 class ChatRequest(BaseModel):
@@ -351,6 +364,7 @@ class WorkspaceTeam(BaseModel):
     name: str
     role: TeamRole
     member_count: int
+    status: Literal["active", "closed"] = "active"
 
 
 class WorkspacesOut(BaseModel):
@@ -363,6 +377,7 @@ class CurrentWorkspace(BaseModel):
     team_name: str | None
     role: TeamRole
     permissions: list[str]
+    closed: bool
 
 
 class TeamCreate(BaseModel):
@@ -389,6 +404,8 @@ class InviteOut(Orm):
 class TeamDetail(BaseModel):
     id: str
     name: str
+    status: Literal["active", "closed"]
+    closed_at: datetime | None
     my_role: TeamRole
     members: list[MemberOut]
     invites: list[InviteOut]  # pending invites; only visible to roles allowed to invite
@@ -403,3 +420,120 @@ class InviteCreate(BaseModel):
 class RoleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: GrantableRole
+
+
+# ---------------- handoffs, ownership, closure, audit ----------------
+class HandoffCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to_user_id: str = Field(min_length=1, max_length=64)
+    note: str = Field(min_length=3, max_length=2000)
+
+
+class TransferRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_owner_id: str = Field(min_length=1, max_length=64)
+    confirm_name: str = Field(min_length=1, max_length=120)
+
+
+class CloseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_name: str = Field(min_length=1, max_length=120)
+
+
+class CloseTeamOut(BaseModel):
+    team_id: str
+    status: Literal["active", "closed"]
+    documents_found: int
+    documents_deleted: int
+    delete_failures: list[str]
+    remaining_memory_units: int  # verified via Hindsight after deletion; 0 = no team memory left
+    incidents_archived: int
+
+
+class AuditOut(Orm):
+    id: int
+    actor_id: str
+    actor_name: str | None = None
+    action: str
+    target_type: str | None
+    target_id: str | None
+    detail: dict
+    created_at: datetime
+
+
+# ---------------- similar-incident alerts ----------------
+class SimilarFix(BaseModel):
+    action: str
+    root_cause: str | None
+    verified_at: datetime
+    verified_by: str
+
+
+class SimilarMatch(BaseModel):
+    incident_id: str
+    ref: str
+    title: str
+    service: str
+    status: str
+    semantic: float  # best Hindsight semantic similarity among this incident's verified-outcome memories
+    keyword: float | None
+    memory_texts: list[str]
+    fix: SimilarFix | None
+
+
+class SimilarOut(BaseModel):
+    threshold: float
+    considered: int  # memories Hindsight returned for this incident
+    below_threshold: int  # verified-outcome memories rejected by the relevance threshold
+    matches: list[SimilarMatch]
+
+
+# ---------------- weekly review ----------------
+class ReviewFix(BaseModel):
+    incident_id: str
+    ref: str
+    title: str
+    service: str
+    action: str
+    root_cause: str | None
+    notes: str | None
+    by: str
+    at: datetime
+    ttr_minutes: float | None
+
+
+class RecurringGroup(BaseModel):
+    signature: str
+    services: list[str]
+    occurrences_total: int  # incidents with this signature up to the end of the week
+    occurrences_in_week: int
+    first_seen: datetime
+    last_seen: datetime
+    refs_in_week: list[str]
+    has_verified_fix: bool
+
+
+class AiLink(BaseModel):
+    ref: str
+    related_ref: str
+    explanation: str
+
+
+class ReviewTotals(BaseModel):
+    opened: int
+    verified_fixes: int
+    failed_attempts: int
+    handoffs: int
+    still_open_from_week: int
+    median_ttr_minutes: float | None
+
+
+class WeeklyReview(BaseModel):
+    week_start: str  # ISO Monday
+    week_end: str  # ISO Sunday
+    available_weeks: list[str]
+    totals: ReviewTotals
+    confirmed_fixes: list[ReviewFix]
+    failed_attempts: list[ReviewFix]
+    recurring: list[RecurringGroup]
+    ai_links: list[AiLink]  # same_failure links the AI cited (unverified relationships)

@@ -43,6 +43,7 @@ export interface IncidentOut {
   ref: number;
   team_id: string | null;
   owner_id: string;
+  assignee_id: string | null;
   title: string;
   description: string;
   error_message: string;
@@ -183,6 +184,8 @@ export interface IncidentDetail {
   resolutions: ResolutionOut[];
   timeline: TimelineOut[];
   related: RelatedIncident[];
+  handoffs: HandoffOut[];
+  assignee_name: string | null;
 }
 
 export interface ChatPayload {
@@ -290,6 +293,7 @@ export interface WorkspaceTeam {
   name: string;
   role: TeamRole;
   member_count: number;
+  status: "active" | "closed";
 }
 
 export interface WorkspacesOut {
@@ -302,6 +306,7 @@ export interface CurrentWorkspace {
   team_name: string | null;
   role: TeamRole;
   permissions: string[];
+  closed: boolean;
 }
 
 export interface TeamCreate {
@@ -327,6 +332,8 @@ export interface InviteOut {
 export interface TeamDetail {
   id: string;
   name: string;
+  status: "active" | "closed";
+  closed_at: string | null;
   my_role: TeamRole;
   members: MemberOut[];
   invites: InviteOut[];
@@ -398,4 +405,128 @@ export interface LearningOut {
   excluded_invalid: number;
   min_sample: number;
   computed_at: string;
+}
+
+// ---------------- handoffs, ownership, closure, audit (mirror backend/models/schemas.py) ----------------
+export interface HandoffOut {
+  id: string;
+  from_user_id: string;
+  from_name: string;
+  to_user_id: string;
+  to_name: string;
+  note: string;
+  created_at: string;
+}
+
+export interface HandoffCreate {
+  to_user_id: string;
+  note: string;
+}
+
+export interface TransferRequest {
+  new_owner_id: string;
+  confirm_name: string;
+}
+
+export interface CloseRequest {
+  confirm_name: string;
+}
+
+export interface CloseTeamOut {
+  team_id: string;
+  status: "active" | "closed";
+  documents_found: number;
+  documents_deleted: number;
+  delete_failures: string[];
+  remaining_memory_units: number;
+  incidents_archived: number;
+}
+
+export interface AuditOut {
+  id: number;
+  actor_id: string;
+  actor_name: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+// ---------------- similar-incident alerts ----------------
+export interface SimilarFix {
+  action: string;
+  root_cause: string | null;
+  verified_at: string;
+  verified_by: string;
+}
+
+export interface SimilarMatch {
+  incident_id: string;
+  ref: string;
+  title: string;
+  service: string;
+  status: string;
+  semantic: number;
+  keyword: number | null;
+  memory_texts: string[];
+  fix: SimilarFix | null;
+}
+
+export interface SimilarOut {
+  threshold: number;
+  considered: number;
+  below_threshold: number;
+  matches: SimilarMatch[];
+}
+
+// ---------------- weekly review ----------------
+export interface ReviewFix {
+  incident_id: string;
+  ref: string;
+  title: string;
+  service: string;
+  action: string;
+  root_cause: string | null;
+  notes: string | null;
+  by: string;
+  at: string;
+  ttr_minutes: number | null;
+}
+
+export interface RecurringGroup {
+  signature: string;
+  services: string[];
+  occurrences_total: number;
+  occurrences_in_week: number;
+  first_seen: string;
+  last_seen: string;
+  refs_in_week: string[];
+  has_verified_fix: boolean;
+}
+
+export interface AiLink {
+  ref: string;
+  related_ref: string;
+  explanation: string;
+}
+
+export interface ReviewTotals {
+  opened: number;
+  verified_fixes: number;
+  failed_attempts: number;
+  handoffs: number;
+  still_open_from_week: number;
+  median_ttr_minutes: number | null;
+}
+
+export interface WeeklyReview {
+  week_start: string;
+  week_end: string;
+  available_weeks: string[];
+  totals: ReviewTotals;
+  confirmed_fixes: ReviewFix[];
+  failed_attempts: ReviewFix[];
+  recurring: RecurringGroup[];
+  ai_links: AiLink[];
 }

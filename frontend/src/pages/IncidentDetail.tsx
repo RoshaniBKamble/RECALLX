@@ -15,6 +15,8 @@ import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { STATUSES, errMsg, fmtDate, incRef } from "@/lib/format";
 import type { IncidentDetail, IncidentOut, IncidentUpdate, ResolutionResponse, Status } from "@/lib/types";
 import { getSessionUser, useCan } from "@/lib/workspace";
+import SimilarAlert from "@/components/SimilarAlert";
+import HandoffDialog from "@/components/HandoffDialog";
 
 export default function IncidentDetailPage() {
   const { can } = useCan();
@@ -46,7 +48,7 @@ export default function IncidentDetailPage() {
 
   if (q.isError) return <EmptyState title="Incident not available" hint={errMsg(q.error)} testId="incident-detail-error" />;
   if (!q.data) return <p className="text-sm text-muted-foreground font-mono" data-testid="incident-detail-loading">Loading incident…</p>;
-  const { incident: inc, investigations, resolutions, timeline, related } = q.data;
+  const { incident: inc, investigations, resolutions, timeline, related, handoffs, assignee_name } = q.data;
   const latest = investigations[0];
   const baseline = investigations.find((i) => i.mode === "baseline");
   const memory = investigations.find((i) => i.mode === "memory");
@@ -56,6 +58,7 @@ export default function IncidentDetailPage() {
   return (
     <div data-testid="incident-detail-root">
       <PageHeader kicker={`${incRef(inc.ref)} · ${inc.service} · ${inc.environment}`} title={inc.title} testId="incident-detail-title">
+        <HandoffDialog inc={inc} />
         <Link to={`/incidents/${inc.id}/investigate`} className={buttonVariants({ size: "sm" })} data-testid="open-workspace-btn">Open AI workspace</Link>
         {canWrite && <Dialog open={editOpen} onOpenChange={setEditOpen}>
           <DialogTrigger render={<Button variant="outline" size="sm" data-testid="edit-incident-btn" />}>Edit</DialogTrigger>
@@ -76,7 +79,13 @@ export default function IncidentDetailPage() {
         </Dialog>}
       </PageHeader>
 
+      <SimilarAlert inc={inc} />
       <div className="flex flex-wrap items-center gap-3 mb-5">
+        {inc.team_id && (
+          <span className="text-xs rounded border border-border px-2 py-1" data-testid="incident-assignee">
+            Assignee: <b>{assignee_name ?? "unassigned"}</b>
+          </span>
+        )}
         <SeverityBadge s={inc.severity} />
         <Select value={inc.status} disabled={!canWrite} onValueChange={(v: string) => update.mutate({ status: v as Status })}>
           <SelectTrigger className="w-40" data-testid="incident-status-select"><SelectValue /></SelectTrigger>
@@ -147,6 +156,19 @@ export default function IncidentDetailPage() {
               ))}
             </div>
           </div>
+          {handoffs.length > 0 && (
+            <div className="rounded-lg border border-border bg-card/80 p-4" data-testid="incident-handoffs">
+              <p className="text-sm font-semibold mb-2">Handoffs ({handoffs.length})</p>
+              <div className="space-y-2">
+                {handoffs.map((h) => (
+                  <div key={h.id} className="text-xs border-l-2 border-cyan-500/50 pl-3" data-testid={`incident-handoff-${h.id}`}>
+                    <p><b>{h.from_name}</b> → <b>{h.to_name}</b> <span className="text-muted-foreground font-mono text-[10px]">{fmtDate(h.created_at)}</span></p>
+                    <p className="text-slate-300 mt-0.5 whitespace-pre-wrap">{h.note}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="rounded-lg border border-border bg-card/80 p-4" data-testid="incident-timeline">
             <p className="text-sm font-semibold mb-3">Timeline</p>
             <ol className="relative border-l border-border ml-1.5 space-y-3">

@@ -52,6 +52,27 @@ FastAPI + Pydantic v2  (backend/)
 - **Isolation:** every query is filtered by `deps.in_scope()` (team rows by `team_id`; personal rows by `team_id IS NULL AND owner_id`);
   rows outside the workspace return 404, permitted-to-see but not-to-act returns 403.
 
+## Handoffs, ownership, closure, alerts, weekly review
+- **Handoffs** (`POST /incidents/{id}/handoffs {to_user_id, note}`): open team incidents only; sender needs `incident:write`; the
+  recipient must be an owner/admin/engineer of the same team (viewers can't receive). Stores sender, recipient, note and timestamp
+  (`handoffs` table), sets `incidents.assignee_id`, adds a timeline event and an audit row. `GET /incidents?assignee=me` lists your assignments.
+- **Ownership transfer** (`POST /teams/{id}/transfer {new_owner_id, confirm_name}`): owner only, target must be an admin, team name must be
+  typed exactly; the old owner becomes admin. Audited (`team.ownership_transferred`).
+- **Team closure** (`POST /teams/{id}/close {confirm_name}`): owner only. Collects every Hindsight document tagged `team:<id>` (our retain log
+  plus Hindsight's `GET /documents?tags=`), deletes each with `DELETE /documents/{id}`, then verifies with `GET /graph?tags=team:<id>`
+  that **0 memory units** remain. Only then is the team marked closed; if anything remains it stays active and the attempt is audited as
+  `team.close_failed`. A closed team is a read-only archive: members keep `incident:read` only. Personal (`user:*`) and other teams'
+  memories are never touched (verified by tests).
+- **Audit log** (`GET /teams/{id}/audit`, owner/admin): team created, invites created/revoked/accepted, role changes, removals/leaves,
+  ownership transfers, closures, handoffs. Insert-only, written in the same transaction as the action.
+- **Similar-incident alerts** (`GET /incidents/{id}/similar`): Hindsight meaning-based recall in the active workspace; keeps only
+  `world`/`experience` memories whose metadata is `outcome=verified_success` from another incident, requires Hindsight semantic score
+  ≥ `SIMILAR_MIN_SEMANTIC` (default **0.70**, calibrated on this bank: related incidents' best memory 0.77–0.81, unrelated up to 0.62–0.63),
+  then confirms the incident and its verified fix in PostgreSQL. Shown as a banner on open incidents with score, previous incident and fix.
+- **Weekly review** (`GET /reviews/weekly?week=YYYY-MM-DD`, page `/reviews`): incidents opened, verified fixes and failed attempts (with
+  who/when/time to fix), handoffs, still-open count, median time to fix, recurring error signatures (≥ 2 occurrences, one this week) and
+  AI-cited same-failure links (labelled unverified). Week picker lists only weeks with recorded activity.
+
 ## Dashboard performance (measured against the hosted Neon database, ~210 ms per round trip)
 | Endpoint | Before | After (uncached) | After (cached) |
 |---|---|---|---|
@@ -107,7 +128,9 @@ structured JSON request logs with request IDs, secrets only in backend environme
 persistence via a fresh connection, cross-user isolation, Hindsight retain→recall in a new session + isolation, reflect, Groq structured
 investigation, analytics/status. Last run: **9/9 passed**. `tests/test_teams_live.py` — invites, all four roles, grant rules,
 immediate revocation/removal, forged/outsider workspace 404s, personal↔team↔cross-team isolation, team-only Hindsight retain→recall,
-untested fixes never retained, cache freshness after writes, honest insufficient-data learning output. Last run: **11/11 passed**.
+untested fixes never retained, cache freshness after writes, honest insufficient-data learning output. Last run: **11/11 passed**. `tests/test_collab_live.py` — handoff rules/timeline/audit,
+similar alerts (match + unrelated rejection + personal isolation), weekly review from real rows, ownership transfer, closure deleting only
+that team's memory (personal and other-team memory verified intact) and read-only archive. Last run: **6/6 passed**.
 `scripts/timing.py` measures endpoint latency; `scripts/tickets.py` creates headless sign-in tickets. `scripts/live_smoke.py` runs the full 3-incident learning loop.
 Frontend: `yarn typecheck`; Playwright workspace in `tests/`.
 
@@ -127,6 +150,7 @@ PostgreSQL (`DATABASE_URL`, currently Neon). Migrations run on startup. Clerk pr
 - Responses are not streamed (Groq strict JSON output cannot be combined with streaming).
 - Hosted DB latency (Neon, ap-southeast-1): uncached reads are ~0.5 s; the first load after a backend restart is slower while connections open.
 - The analytics/principal caches are in-process — correct for the single backend process used here; multiple workers would need a shared cache.
-- Team deletion and ownership transfer are not implemented. Invites do not send email; the invitee simply signs in.
+- Invites do not send email; the invitee simply signs in. A closed team cannot be reopened.
+- The similar-alert threshold (0.70) is calibrated on this bank's data; very short incident descriptions may fall below it.
 
 See `docs/HACKATHON.md` for the Band AI checklist, presentation outline and content-deliverable drafts.

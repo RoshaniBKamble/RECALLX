@@ -33,3 +33,12 @@ timeline_events, chat_messages. team_id (NULL=personal) on incidents/investigati
 ## Seed / test facts
 No pre-seeded rows; demo incidents are created per user from the /demo page. Test users: see memory/test_credentials.md.
 Groq free tier limits: 8k TPM, ~100 requests/window — run AI tests one at a time with ≥60 s timeouts; 429 is a quota artefact.
+
+## Collaboration (iteration 3)
+- handoffs table (incident, team, from, to, note, created_at) + incidents.assignee_id; POST /api/incidents/{id}/handoffs
+  (open team incidents; receiver role owner/admin/engineer). Timeline kind "handoff".
+- teams.status active|closed (+closed_at, closed_by). Closed team => principal permissions = {incident:read} (deps.ARCHIVE_PERMS).
+- POST /api/teams/{id}/transfer (owner -> admin, confirm_name), POST /api/teams/{id}/close (owner, confirm_name; deletes Hindsight docs
+  tagged team:<id>, verifies 0 units via /graph before marking closed), GET /api/teams/{id}/audit (owner/admin). audit_logs table.
+- GET /api/incidents/{id}/similar: Hindsight recall, verified_success memories only, semantic >= 0.70 (SIMILAR_MIN_SEMANTIC).
+- GET /api/reviews/weekly?week=: DB-only weekly summary. Pages: /reviews, Team page owner controls, SimilarAlert banner, HandoffDialog.

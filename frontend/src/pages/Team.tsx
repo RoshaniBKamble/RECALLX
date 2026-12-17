@@ -14,6 +14,7 @@ import type { GrantableRole, InviteCreate, InviteOut, MemberOut, RoleUpdate, Tea
 import { switchWorkspace, useWorkspaceId, useWorkspaces } from "@/lib/workspace";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { AuditLog, CloseTeam, TransferOwnership } from "@/components/TeamAdmin";
 
 const RANK: Record<TeamRole, number> = { viewer: 0, engineer: 1, admin: 2, owner: 3 };
 const ROLE_HELP: Record<TeamRole, string> = {
@@ -69,7 +70,7 @@ export default function TeamPage() {
                   data-testid={`team-list-item-${t.id}`}
                 >
                   <span className="block text-sm font-medium truncate">{t.name}</span>
-                  <span className="font-mono text-[10px] text-muted-foreground uppercase">{t.role} · {t.member_count} member{t.member_count === 1 ? "" : "s"}{ws === t.id ? " · active" : ""}</span>
+                  <span className="font-mono text-[10px] text-muted-foreground uppercase">{t.status === "closed" ? "archived · " : ""}{t.role} · {t.member_count} member{t.member_count === 1 ? "" : "s"}{ws === t.id ? " · active" : ""}</span>
                 </button>
               ))}
             </div>
@@ -118,6 +119,8 @@ function TeamPanel({ teamId, active, onOpen, onLeft }: { teamId: string; active:
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["team", teamId] });
     qc.invalidateQueries({ queryKey: ["workspaces"] });
+    qc.invalidateQueries({ queryKey: ["team-audit", teamId] });
+    qc.invalidateQueries({ queryKey: ["workspace-current"] });
   };
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<GrantableRole>("engineer");
@@ -157,15 +160,24 @@ function TeamPanel({ teamId, active, onOpen, onLeft }: { teamId: string; active:
   const myRole = d?.my_role;
   if (q.isError) return <EmptyState title="Team unavailable" hint={errMsg(q.error)} testId="team-detail-error" />;
   if (!d || !myRole) return <div className="rounded-lg border border-border bg-card/60 h-64 animate-pulse" />;
-  const roles = grantable(myRole);
+  const roles = d.status === "active" ? grantable(myRole) : [];
   const canManage = (m: MemberOut) => m.user_id !== selfId && roles.length > 0 && RANK[m.role] < RANK[myRole];
   return (
     <div className="space-y-4" data-testid="team-detail">
       <div className="rounded-lg border border-border bg-card/80 p-4 flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-48">
-          <p className="text-lg font-semibold" data-testid="team-detail-name">{d.name}</p>
+          <p className="text-lg font-semibold flex items-center gap-2" data-testid="team-detail-name">
+            {d.name}
+            {d.status === "closed" && <span className="rounded border border-slate-500/50 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-300" data-testid="team-closed-badge">closed · read-only archive</span>}
+          </p>
           <p className="text-xs text-muted-foreground">You are <span className="font-mono uppercase text-cyan-300" data-testid="team-my-role">{myRole}</span> — {ROLE_HELP[myRole]}</p>
         </div>
+        {myRole === "owner" && d.status === "active" && (
+          <div className="flex gap-2">
+            <TransferOwnership team={d} onDone={refresh} />
+            <CloseTeam team={d} onDone={refresh} />
+          </div>
+        )}
         {active ? (
           <span className="text-xs font-mono text-emerald-300" data-testid="team-active-label">● active workspace</span>
         ) : (
@@ -201,7 +213,7 @@ function TeamPanel({ teamId, active, onOpen, onLeft }: { teamId: string; active:
             </div>
           ))}
         </div>
-        {myRole !== "owner" && selfId && (
+        {myRole !== "owner" && selfId && d.status === "active" && (
           <div className="px-4 py-3 border-t border-border">
             <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(selfId)} data-testid="team-leave-btn">
               <LogOut className="size-4" /> Leave team
@@ -209,6 +221,7 @@ function TeamPanel({ teamId, active, onOpen, onLeft }: { teamId: string; active:
           </div>
         )}
       </div>
+      {(myRole === "owner" || myRole === "admin") && <AuditLog teamId={d.id} />}
       {roles.length > 0 && (
         <div className="rounded-lg border border-border bg-card/80 p-4 space-y-3">
           <p className="text-sm font-semibold flex items-center gap-2"><UserPlus className="size-4 text-emerald-300" />Invite by email</p>

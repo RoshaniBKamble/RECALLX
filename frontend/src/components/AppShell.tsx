@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
 import { Show, UserButton } from "@clerk/react";
 import { toast } from "sonner";
-import { AlertOctagon, BarChart3, BrainCircuit, LayoutDashboard, Menu, Settings, Sparkles, TrendingUp, UserRound, Users } from "lucide-react";
+import { AlertOctagon, BarChart3, CalendarCheck, BrainCircuit, LayoutDashboard, Menu, Settings, Sparkles, TrendingUp, UserRound, Users } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { switchWorkspace, useCan, useWorkspaceId, useWorkspaces } from "@/lib/workspace";
+import { switchWorkspace, useCan, useCurrentWorkspace, useWorkspaceId, useWorkspaces } from "@/lib/workspace";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ const NAV = [
   { to: "/memory", label: "Memory Explorer", icon: BrainCircuit, id: "nav-memory-link" },
   { to: "/analytics", label: "Analytics", icon: BarChart3, id: "nav-analytics-link" },
   { to: "/learning", label: "Learning Timeline", icon: TrendingUp, id: "nav-learning-link" },
+  { to: "/reviews", label: "Weekly Review", icon: CalendarCheck, id: "nav-reviews-link" },
   { to: "/team", label: "Teams", icon: Users, id: "nav-team-link" },
   { to: "/demo", label: "Guided Demo", icon: Sparkles, id: "nav-demo-link" },
   { to: "/settings", label: "Settings", icon: Settings, id: "nav-settings-link" },
@@ -70,6 +71,7 @@ export function WorkspaceSwitcher() {
   const ws = useWorkspaceId();
   const list = useWorkspaces();
   const { role } = useCan();
+  const cur = useCurrentWorkspace();
   const nav = useNavigate();
   const teams = list.data?.teams ?? [];
   useEffect(() => {
@@ -94,14 +96,14 @@ export function WorkspaceSwitcher() {
           <SelectItem value="personal" data-testid="workspace-option-personal">Personal workspace</SelectItem>
           {teams.map((t) => (
             <SelectItem key={t.id} value={t.id} data-testid={`workspace-option-${t.id}`}>
-              {t.name} · {t.role}
+              {t.name} · {t.status === "closed" ? "archived" : t.role}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
       {role && (
         <span className={cn("hidden sm:inline rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider", ROLE_STYLE[role])} data-testid="workspace-role-badge">
-          {ws === "personal" ? "private" : role}
+          {ws === "personal" ? "private" : cur.data?.closed ? "archived" : role}
         </span>
       )}
     </div>

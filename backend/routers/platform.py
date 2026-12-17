@@ -28,6 +28,7 @@ from services.demo_data import SCENARIOS
 
 router = APIRouter()
 MIN_SAMPLE = 3  # minimum data points per compared period before a change is reported as measured
+ANALYTICS_WINDOW_DAYS = 365  # analytics and the learning timeline cover the last year — bounds memory on large workspaces
 
 
 # ---------------- profile & settings ----------------
@@ -140,18 +141,21 @@ async def _dataset(p: Principal) -> dict:
     hit = cache.get(p.scope_key, "dataset")
     if hit is not None:
         return hit
+    since = datetime.now(timezone.utc) - timedelta(days=ANALYTICS_WINDOW_DAYS)
     inv_conf = Investigation.result["confidence_percent"].as_integer()
     inv_basis = Investigation.result["resolution_basis"].as_string()
     incs, invs, atts, ops = await asyncio.gather(
         _rows(select(Incident.id, Incident.ref, Incident.title, Incident.severity, Incident.status, Incident.service,
-                     Incident.error_signature, Incident.occurred_at, Incident.created_at).where(in_scope(Incident, p))),
+                     Incident.error_signature, Incident.occurred_at, Incident.created_at)
+              .where(in_scope(Incident, p), Incident.created_at >= since)),
         _rows(select(Investigation.incident_id, Investigation.mode, Investigation.created_at, inv_conf, inv_basis,
                      func.json_array_length(Investigation.memories_used), Investigation.result["related_incidents"])
-              .where(in_scope(Investigation, p)).order_by(Investigation.created_at)),
+              .where(in_scope(Investigation, p), Investigation.created_at >= since).order_by(Investigation.created_at)),
         _rows(select(ResolutionAttempt.incident_id, ResolutionAttempt.outcome, ResolutionAttempt.retained,
-                     ResolutionAttempt.created_at).where(in_scope(ResolutionAttempt, p)).order_by(ResolutionAttempt.created_at)),
+                     ResolutionAttempt.created_at).where(in_scope(ResolutionAttempt, p), ResolutionAttempt.created_at >= since)
+              .order_by(ResolutionAttempt.created_at)),
         _rows(select(MemoryEvent.operation, MemoryEvent.status, func.count(), func.avg(MemoryEvent.latency_ms))
-              .where(in_scope(MemoryEvent, p)).group_by(MemoryEvent.operation, MemoryEvent.status)),
+              .where(in_scope(MemoryEvent, p), MemoryEvent.created_at >= since).group_by(MemoryEvent.operation, MemoryEvent.status)),
     )
     data = {"incs": incs, "invs": invs, "atts": atts, "ops": ops}
     cache.put(p.scope_key, "dataset", data, ttl=60)
