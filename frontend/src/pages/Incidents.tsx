@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { UserCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -12,7 +14,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { SEVERITIES, STATUSES, errMsg, fmtDate, incRef } from "@/lib/format";
 import type { IncidentCreate, IncidentList, IncidentOut } from "@/lib/types";
-import { useCan } from "@/lib/workspace";
+import { getSessionUser, useCan, useWorkspaceId } from "@/lib/workspace";
 
 const ALL = "all";
 
@@ -22,7 +24,11 @@ export function IncidentsPage() {
   const [severity, setSeverity] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [service, setService] = useState(ALL);
+  const [mine, setMine] = useState(false);
+  const isTeam = useWorkspaceId() !== "personal"; // assignments only exist on team incidents (handoffs)
+  const me = getSessionUser();
   const params = new URLSearchParams();
+  if (mine && isTeam) params.set("assignee", "me");
   if (q.trim()) params.set("q", q.trim());
   if (severity !== ALL) params.set("severity", severity);
   if (status !== ALL) params.set("status", status);
@@ -48,10 +54,16 @@ export function IncidentsPage() {
         {filter("severities", severity, setSeverity, SEVERITIES, "filter-severity")}
         {filter("statuses", status, setStatus, STATUSES, "filter-status")}
         {filter("services", service, setService, services.data ?? [], "filter-service")}
+        {isTeam && (
+          <Button variant={mine ? "default" : "outline"} size="sm" className="h-9" aria-pressed={mine}
+            onClick={() => setMine((v) => !v)} data-testid="filter-assigned-to-me">
+            <UserCheck className="size-4" /> Assigned to me
+          </Button>
+        )}
       </div>
       <div className="rounded-lg border border-border bg-card/80">
         {list.data?.items.length === 0 ? (
-          <div className="p-6"><EmptyState title="No incidents match" hint="Adjust the filters or report a new incident." testId="incidents-empty" /></div>
+          <div className="p-6"><EmptyState title={mine ? "Nothing assigned to you" : "No incidents match"} hint={mine ? "Incidents a teammate hands off to you appear here." : "Adjust the filters or report a new incident."} testId="incidents-empty" /></div>
         ) : (
           <Table>
             <TableHeader>
@@ -61,7 +73,7 @@ export function IncidentsPage() {
               {(list.data?.items ?? []).map((i) => (
                 <TableRow key={i.id} data-testid={`incident-table-row-${i.id}`}>
                   <TableCell className="font-mono text-xs text-violet-300">{incRef(i.ref)}</TableCell>
-                  <TableCell className="max-w-md"><Link to={`/incidents/${i.id}`} className="hover:text-cyan-300 transition-colors" data-testid={`incident-link-${i.id}`}>{i.title}</Link>{i.is_demo && <span className="ml-2 text-[10px] font-mono text-amber-300">DEMO DATA</span>}</TableCell>
+                  <TableCell className="max-w-md"><Link to={`/incidents/${i.id}`} className="hover:text-cyan-300 transition-colors" data-testid={`incident-link-${i.id}`}>{i.title}</Link>{i.is_demo && <span className="ml-2 text-[10px] font-mono text-amber-300">DEMO DATA</span>}{i.assignee_id && i.assignee_id === me && <span className="ml-2 text-[10px] font-mono text-cyan-300" data-testid={`incident-assigned-me-${i.id}`}>ASSIGNED TO YOU</span>}</TableCell>
                   <TableCell className="font-mono text-xs">{i.service}</TableCell>
                   <TableCell><SeverityBadge s={i.severity} /></TableCell>
                   <TableCell><StatusBadge s={i.status} /></TableCell>

@@ -42,3 +42,4 @@ Groq free tier limits: 8k TPM, ~100 requests/window — run AI tests one at a ti
   tagged team:<id>, verifies 0 units via /graph before marking closed), GET /api/teams/{id}/audit (owner/admin). audit_logs table.
 - GET /api/incidents/{id}/similar: Hindsight recall, verified_success memories only, semantic >= 0.70 (SIMILAR_MIN_SEMANTIC).
 - GET /api/reviews/weekly?week=: DB-only weekly summary. Pages: /reviews, Team page owner controls, SimilarAlert banner, HandoffDialog.
+- Incidents page: "Assigned to me" toggle (team workspaces only) -> GET /api/incidents?assignee=me; rows assigned to the viewer are tagged. Similar alerts stay on created incidents only (no recall on the create form).
