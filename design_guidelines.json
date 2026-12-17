@@ -1,0 +1,327 @@
+{
+  "project_name": "RECALLX",
+  "app_type": "hybrid_fullstack",
+  "persona": "E1: Anti-AI Designer - Tactical SRE Command Center with Cybernetic Precision & Hindsight Cognitive Flow",
+  "emotional_archetype": "THE PERFORMANCE PRO (Command-center focus, tactical minimalism, high-visibility kinetic indicators)",
+  "theme_strategy": "Dark Theme Default with high-contrast Obsidian (#0B0F17) base, crisp Slate borders (#1E293B), and tripartite semantic lighting (Emerald Retain, Electric Cyan Recall, Warm Amber Reflect)",
+  "design_principles": [
+    "Fusion over Imitation: Marry NASA mission control telemetry, high-end Bloomberg terminal density, and cybernetic AI cognitive graph interfaces.",
+    "Emotion First: Instant trust, high-stakes incident command calm, and palpable clarity under pressure.",
+    "Content is King: Telemetry, live Groq reasoning tokens, and Hindsight memory nodes take center stage with zero decorative fluff.",
+    "Zoom in: High-density incident cards with expandable diffs, vector memory comparisons, and root-cause confidence dials.",
+    "Negative Space & Optical Hierarchy: Generous 2-3x padding in incident detail headers; tight, millimeter-calibrated gaps in telemetry matrices.",
+    "Contrast over Noise: True dark obsidian with 1px border highlights, tactical glowing badges, and zero murky washed-out grays."
+  ],
+  "typography": {
+    "headline_font": "Outfit, var(--font-sans), sans-serif",
+    "body_font": "Geist Variable, -apple-system, BlinkMacSystemFont, sans-serif",
+    "mono_font": "JetBrains Mono, IBM Plex Mono, monospace",
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-100",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-slate-100",
+      "h3": "text-xl sm:text-2xl font-medium tracking-normal text-slate-200",
+      "h4": "text-lg sm:text-xl font-medium text-slate-200",
+      "body": "text-base sm:text-sm text-slate-300 leading-relaxed",
+      "caption": "text-xs font-mono uppercase tracking-[0.2em] text-slate-400"
+    },
+    "rules": [
+      "Never use Inter or generic sans for Page Titles or Hero headers.",
+      "Use Monospace font for Incident IDs (e.g. INC-8492), vector similarity scores, memory timestamps, and stack traces.",
+      "Headings over 32px must strictly use tracking-tight or tracking-tighter."
+    ]
+  },
+  "color_palette": {
+    "background": {
+      "base": "#0B0F17",
+      "surface_elevated": "#111827",
+      "surface_card": "#151F32",
+      "surface_overlay": "#1E293B"
+    },
+    "text": {
+      "primary": "#F8FAFC",
+      "secondary": "#94A3B8",
+      "muted": "#64748B",
+      "highlight": "#38BDF8"
+    },
+    "brand_memory_triad": {
+      "retain": {
+        "hex": "#10B981",
+        "tailwind": "emerald-500",
+        "bg_soft": "rgba(16, 185, 129, 0.12)",
+        "border": "rgba(16, 185, 129, 0.35)",
+        "label": "RETAIN (Persistent Memory Encoding)"
+      },
+      "recall": {
+        "hex": "#06B6D4",
+        "tailwind": "cyan-500",
+        "bg_soft": "rgba(6, 182, 212, 0.12)",
+        "border": "rgba(6, 182, 212, 0.35)",
+        "label": "RECALL (Hindsight Context Retrieval)"
+      },
+      "reflect": {
+        "hex": "#F59E0B",
+        "tailwind": "amber-500",
+        "bg_soft": "rgba(245, 158, 11, 0.12)",
+        "border": "rgba(245, 158, 11, 0.35)",
+        "label": "REFLECT (Counterfactual & Synthesis Loop)"
+      }
+    },
+    "incident_severity": {
+      "sev1_critical": {
+        "hex": "#EF4444",
+        "bg": "rgba(239, 68, 68, 0.15)",
+        "border": "border-red-500/40",
+        "text": "text-red-400"
+      },
+      "sev2_major": {
+        "hex": "#F97316",
+        "bg": "rgba(249, 115, 22, 0.15)",
+        "border": "border-orange-500/40",
+        "text": "text-orange-400"
+      },
+      "sev3_minor": {
+        "hex": "#EAB308",
+        "bg": "rgba(234, 179, 8, 0.15)",
+        "border": "border-yellow-500/40",
+        "text": "text-yellow-400"
+      },
+      "sev4_low": {
+        "hex": "#38BDF8",
+        "bg": "rgba(56, 189, 248, 0.15)",
+        "border": "border-sky-500/40",
+        "text": "text-sky-400"
+      }
+    },
+    "borders": {
+      "default": "#1E293B",
+      "subtle": "#162032",
+      "highlight": "#334155",
+      "active": "#06B6D4"
+    }
+  },
+  "surface_and_card_strategies": {
+    "command_card": "bg-[#111827]/90 border border-slate-800/80 rounded-lg shadow-xl backdrop-blur-md transition-all duration-200 hover:border-slate-700/90",
+    "glass_header": "sticky top-0 z-50 bg-[#0B0F17]/85 backdrop-blur-xl border-b border-slate-800/80 shadow-[0_4px_24px_rgba(0,0,0,0.4)]",
+    "tactical_pill": "px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold tracking-wider uppercase border",
+    "terminal_stream_box": "bg-[#070A0F] border border-slate-800 font-mono text-xs text-slate-300 p-4 rounded-md overflow-x-auto shadow-inner",
+    "active_tracing_border": "relative before:absolute before:inset-0 before:rounded-lg before:p-[1px] before:bg-gradient-to-r before:from-cyan-500/40 before:via-emerald-500/40 before:to-amber-500/40 before:-z-10"
+  },
+  "curated_image_assets": {
+    "hero_datacenter_infrastructure": {
+      "url": "https://images.pexels.com/photos/37730211/pexels-photo-37730211.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Enterprise server rack array in a high-security datacenter with electric cyan telemetry glow",
+      "placement": "Landing page hero background with 40% black scrim overlay and subtle radial mask"
+    },
+    "memory_neural_lattice": {
+      "url": "https://images.pexels.com/photos/17483870/pexels-photo-17483870.png?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Complex neural network lattice depicting associative memory nodes and hindsight linkages",
+      "placement": "Memory Explorer banner / Hindsight Cloud connection status card"
+    },
+    "telemetry_data_stream": {
+      "url": "https://images.unsplash.com/photo-1644088379091-d574269d422f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwxfHxuZXR3b3JrJTIwdmlzdWFsaXphdGlvbiUyMGRhdGF8ZW58MHx8fHwxNzk3NTAwNDU0fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Cybernetic blue data vectors illustrating real-time Groq LLM inference trace",
+      "placement": "AI Workspace investigation header and Analytics telemetry showcase"
+    },
+    "lead_sre_operator": {
+      "url": "https://images.pexels.com/photos/5473309/pexels-photo-5473309.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Senior incident commander debugging distributed microservice telemetry in night ops",
+      "placement": "Customer testimonials / Interactive Demo walkthrough avatar"
+    }
+  },
+  "required_application_routes": [
+    {
+      "path": "/",
+      "component": "LandingPage",
+      "data_testid": "landing-page-root",
+      "purpose": "Hero showcase of RECALLX, Live Interactive Hindsight Simulator (Retain/Recall/Reflect), Enterprise Features, Architecture diagram (Postgres + Groq + Hindsight Cloud), Call-to-actions"
+    },
+    {
+      "path": "/login",
+      "component": "LoginPage",
+      "data_testid": "login-page-root",
+      "purpose": "Email/password authentication with quick 1-Click Demo Login button, Clerk auth bridge, session persistence"
+    },
+    {
+      "path": "/register",
+      "component": "RegisterPage",
+      "data_testid": "register-page-root",
+      "purpose": "New organization and user onboarding with tenant isolation setup"
+    },
+    {
+      "path": "/dashboard",
+      "component": "DashboardPage",
+      "data_testid": "dashboard-page-root",
+      "purpose": "Executive incident command overview, MTTD/MTTR telemetry, active incident counters, agent reflection velocity, and memory match accuracy"
+    },
+    {
+      "path": "/incidents",
+      "component": "IncidentManagementPage",
+      "data_testid": "incidents-list-root",
+      "purpose": "Multi-dimensional incident table with live status badges, severity filters, service tags, Hindsight memory match indicator, and search"
+    },
+    {
+      "path": "/incidents/new",
+      "component": "IncidentCreatePage",
+      "data_testid": "incident-create-root",
+      "purpose": "Structured incident ingestion: Service name, severity, error logs, stack trace, affected endpoints, with real-time memory similarity preview"
+    },
+    {
+      "path": "/incidents/:id",
+      "component": "IncidentDetailPage",
+      "data_testid": "incident-detail-root",
+      "purpose": "Detailed timeline, incident lifecycle status transitions, attached logs, retained resolution memory, and post-mortem summary"
+    },
+    {
+      "path": "/incidents/:id/investigate",
+      "component": "AIWorkspacePage",
+      "data_testid": "ai-workspace-root",
+      "purpose": "The core investigation room: 3-column command layout. Column 1: Incident telemetry & triage controls. Column 2: Streaming Groq LLM agent investigation with chain-of-thought evidence. Column 3: Hindsight Retain/Recall/Reflect memory cards with confirmed resolution trigger"
+    },
+    {
+      "path": "/memory",
+      "component": "MemoryExplorerPage",
+      "data_testid": "memory-explorer-root",
+      "purpose": "Interactive Memory Explorer: Search recalled vectors, filter by cluster/service, inspect Retain vs Reflect nodes, test query recall against Hindsight"
+    },
+    {
+      "path": "/analytics",
+      "component": "AnalyticsPage",
+      "data_testid": "analytics-page-root",
+      "purpose": "Quantitative proof of learning: MTTR reduction over repeated incident patterns, Groq inference latency, memory retention volume, resolution confirmation rate charts"
+    },
+    {
+      "path": "/demo",
+      "component": "DemoWalkthroughPage",
+      "data_testid": "demo-walkthrough-root",
+      "purpose": "Guided 4-step interactive scenario: 1. Ingest Redis Cache Failure -> 2. Hindsight Recalls 2025 Incident #304 -> 3. Groq Synthesizes Mitigation -> 4. Confirm Resolution & Retain in Memory"
+    },
+    {
+      "path": "/settings",
+      "component": "SettingsPage",
+      "data_testid": "settings-page-root",
+      "purpose": "PostgreSQL database status & migration trigger, Groq API key configuration, Hindsight Cloud credential management, tenant data isolation status"
+    },
+    {
+      "path": "/profile",
+      "component": "ProfilePage",
+      "data_testid": "profile-page-root",
+      "purpose": "User credentials, role (SRE Commander), API access token, and user activity audit trail"
+    }
+  ],
+  "layout_and_bento_strategy": {
+    "dashboard_bento_mode_b": [
+      {
+        "slot": "metric_active_incidents",
+        "span": "col-span-12 sm:col-span-6 lg:col-span-3",
+        "description": "Total active Sev1-Sev4 incidents with kinetic pulse dot"
+      },
+      {
+        "slot": "metric_mttr_reduction",
+        "span": "col-span-12 sm:col-span-6 lg:col-span-3",
+        "description": "Percentage MTTR improvement driven by Hindsight recall matching"
+      },
+      {
+        "slot": "metric_memory_nodes",
+        "span": "col-span-12 sm:col-span-6 lg:col-span-3",
+        "description": "Total retained incident memories & counterfactual reflections"
+      },
+      {
+        "slot": "metric_groq_velocity",
+        "span": "col-span-12 sm:col-span-6 lg:col-span-3",
+        "description": "Average Groq investigation speed (tokens/sec & latency)"
+      },
+      {
+        "slot": "primary_chart_mttr_trend",
+        "span": "col-span-12 lg:col-span-8 row-span-2",
+        "description": "Recharts visual showing Incident Resolution Speed: Traditional vs RECALLX Memory Guided"
+      },
+      {
+        "slot": "live_memory_feed",
+        "span": "col-span-12 lg:col-span-4 row-span-2",
+        "description": "Real-time feed of Retain, Recall, and Reflect operations with similarity percentages"
+      }
+    ],
+    "workspace_three_column_architecture": {
+      "left_column": "w-full lg:w-80 shrink-0 border-r border-slate-800/80 p-5 bg-[#0D121D] flex flex-col gap-4 overflow-y-auto",
+      "center_column": "flex-1 flex flex-col min-w-0 bg-[#0B0F17] overflow-y-auto p-6 gap-6",
+      "right_column": "w-full lg:w-96 shrink-0 border-l border-slate-800/80 p-5 bg-[#0D121D] flex flex-col gap-5 overflow-y-auto"
+    }
+  },
+  "navigation_specification": {
+    "brand": {
+      "logo_text": "RECALLX",
+      "sub_text": "HINDSIGHT SRE",
+      "badge": "ENTERPRISE",
+      "badge_color": "bg-cyan-500/10 text-cyan-400 border-cyan-500/30"
+    },
+    "links": [
+      { "label": "Dashboard", "path": "/dashboard", "icon": "LayoutDashboard", "data_testid": "nav-dashboard-link" },
+      { "label": "Incidents", "path": "/incidents", "icon": "AlertOctagon", "data_testid": "nav-incidents-link" },
+      { "label": "Memory Explorer", "path": "/memory", "icon": "BrainCircuit", "data_testid": "nav-memory-link" },
+      { "label": "Analytics", "path": "/analytics", "icon": "BarChart3", "data_testid": "nav-analytics-link" },
+      { "label": "Guided Demo", "path": "/demo", "icon": "Sparkles", "data_testid": "nav-demo-link" },
+      { "label": "Settings", "path": "/settings", "icon": "Settings", "data_testid": "nav-settings-link" }
+    ],
+    "header_cta": {
+      "label": "Report Incident",
+      "path": "/incidents/new",
+      "style": "bg-red-600 hover:bg-red-500 text-white font-medium text-xs px-3.5 py-1.5 rounded-md shadow-md transition-colors",
+      "data_testid": "header-create-incident-btn"
+    }
+  },
+  "interactive_components": {
+    "memory_triad_indicators": {
+      "retain_badge": "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded text-xs font-mono",
+      "recall_badge": "bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded text-xs font-mono",
+      "reflect_badge": "bg-amber-500/10 text-amber-400 border border-amber-500/30 px-2 py-0.5 rounded text-xs font-mono"
+    },
+    "resolution_confirmation_modal": {
+      "title": "Confirm Incident Resolution & Encode Memory",
+      "fields": ["Root Cause Verification", "Resolution Actions Taken", "Hindsight Counterfactual Reflection Notes", "Store as Retained Long-term Pattern"],
+      "primary_btn_test_id": "confirm-resolution-save-btn"
+    },
+    "demo_walkthrough_controller": {
+      "steps": [
+        { "id": "step_ingest", "title": "1. Telemetry Ingestion", "desc": "Simulate critical database pool exhaustion error" },
+        { "id": "step_recall", "title": "2. Hindsight Recall", "desc": "Locate matching historical resolution from 3 months prior" },
+        { "id": "step_groq_reason", "title": "3. Groq Agent Synthesis", "desc": "Stream real-time hypothesis & verified runbook actions" },
+        { "id": "step_reflect_retain", "title": "4. Reflect & Retain", "desc": "Encode resolution into Postgres vector memory store" }
+      ]
+    }
+  },
+  "test_attributes_and_contract": {
+    "mandatory_rule": "Every button, link, input, tab, card, severity selector, and status banner must include data-testid with kebab-case naming.",
+    "sample_ids": [
+      "nav-brand-logo",
+      "login-submit-button",
+      "demo-quick-login-button",
+      "incident-table-row-{id}",
+      "incident-severity-badge-{severity}",
+      "investigate-stream-output",
+      "groq-investigation-trigger-btn",
+      "confirm-resolution-modal-btn",
+      "memory-search-input",
+      "memory-node-card-{id}",
+      "analytics-mttr-chart",
+      "settings-groq-key-input",
+      "settings-hindsight-token-input",
+      "settings-db-migration-run-btn"
+    ]
+  },
+  "instructions_to_main_agent": [
+    "RECALLX Brand Identity: Never mention 'Emergent' or any generic placeholder names. Use strictly RECALLX across all navigation, footers, documentation, and metadata.",
+    "Authentication Architecture: Implement complete email/password auth using the approved Clerk/session architecture with a pre-configured 1-Click Demo Account ('sre.commander@recallx.ai') so evaluators can test immediately without setup blockers.",
+    "Dual Fallback Architecture: Ensure API client connects cleanly to FastAPI backend with PostgreSQL models. For Groq and Hindsight Cloud, use real live credentials if provided or clear realistic structured mock fallbacks with vivid UI telemetry badges so no screen is blank or broken.",
+    "Incident Lifecycle: Support Open -> Investigating -> Mitigated -> Resolved statuses. When an incident is marked Resolved, trigger the Hindsight 'Retain' action with resolution summary.",
+    "Interactive Demo: Build a dedicated Demo Walkthrough page (/demo) that allows hackathon judges to step through the entire Hindsight Retain/Recall/Reflect AI loop in under 60 seconds with 1 click.",
+    "Navigation & Responsiveness: Header must use glassmorphism with solid backdrop blur (never pure transparent). Provide responsive mobile sheet navigation and desktop top navigation bar with high contrast.",
+    "Sonner Toasts: Provide feedback notifications on all actions (Incident Created, Groq Stream Initialized, Resolution Retained to Memory, Database Migrations Synced)."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Avoid AI slop: Use deep obsidian (#0B0F17) backgrounds, crisp 1px slate borders, high-contrast monospace badges, and tactile glowing accents.",
+    "Do not add .App { text-align: center; } or center all text blocks. Use asymmetrical left-aligned command layouts.",
+    "Never use generic full-screen gradients. Keep backgrounds matte, dark, and deep with purposeful color only on interactive elements and status indicators.",
+    "Ensure every interactive element has hover, focus, and disabled states with explicit contrast.",
+    "All components must be functional, interactive, and connected to state or API mocks where live services require keys."
+  ]
+}

@@ -1,196 +1,89 @@
-# farm-ts
+# RECALLX — Self-Learning AI Incident Intelligence and Resolution Platform
 
-Minimal split backend/frontend starter: **FastAPI + MongoDB** behind a
-**Vite + React 19 + TypeScript** frontend, joined by a small typed fetch layer
-over `/api`. This is a bare skeleton — no app features are implemented. Build on
-top of it.
+> **Every Incident Teaches. Every Resolution Makes Us Smarter.**
+> Built for Hack with Hyderabad 4.0 — "AI Agents That Learn Using Hindsight".
 
-## Layout
+RECALLX investigates production incidents with a Groq-powered agent whose persistent memory is
+**Hindsight Cloud**. Verified fixes, failed attempts and incident reports are *retained*; new incidents
+*recall* similar past knowledge; *reflect* synthesises recurring patterns. A built-in baseline mode
+(no memory) makes the learning measurable.
 
+## Architecture
 ```
-farm-ts/
-  backend/   FastAPI + motor (async MongoDB) + Pydantic v2 — python, /root/.venv
-  frontend/  Vite + React 19 + Tailwind v4 + shadcn/ui (TypeScript strict)
-  tests/     Playwright e2e workspace (pre-scaffolded)
+React 19 + TS + Vite + Tailwind + Motion + Recharts  (frontend/)
+        │  relative /api calls, Clerk session JWT (Bearer)
+FastAPI + Pydantic v2  (backend/)
+  ├─ PostgreSQL (Neon) via SQLAlchemy 2 async + Alembic migrations  — system of record
+  ├─ Hindsight Cloud REST  /v1/default/banks/{bank}/memories | /memories/recall | /reflect | /documents/{id}
+  └─ Groq  openai/gpt-oss-120b — tool calling + strict JSON-schema output
 ```
+- `backend/services/hindsight.py` — retain / recall / reflect / delete; every call logged to `memory_events`.
+- `backend/services/agent.py` — investigation agent (recall → Groq tool loop → strict structured output → server-side honesty checks).
+- `backend/services/learning.py` — turns investigations and engineer feedback into memories.
+- `backend/routers/` — incidents, investigations, resolutions, chat, memory, analytics, settings, demo.
+- `backend/migrations/` — Alembic; applied automatically at startup (`alembic upgrade head`).
 
-## Running
+## How Hindsight is used (judging: 25%)
+| Moment | Operation | Content | Tags / metadata |
+|---|---|---|---|
+| After a memory-mode investigation | **retain** (`document_id=recallx-{incident}-report`, idempotent upsert) | incident report, error signature, logs excerpt, hypotheses labelled **UNVERIFIED** | `user:{id}`, `incident:{id}`, `service:{svc}`; metadata `kind=report, outcome=unverified` |
+| Engineer marks a fix verified | **retain** | "VERIFIED SUCCESSFUL RESOLUTION … confirmed root cause … fix" | metadata `kind=outcome, outcome=verified_success` |
+| Engineer marks a fix failed | **retain** | "FAILED RESOLUTION ATTEMPT … did NOT resolve" | `outcome=failed` |
+| New investigation | **recall** (`tags=[user:{id}]`, `tags_match=all_strict`) + agent tool `search_incident_memory` | — | results shown with semantic/keyword/rank scores |
+| Workspace follow-up question | **recall** | — | memories shown next to the answer |
+| Memory Explorer "Reflect" | **reflect** (`include.facts`) | pattern synthesis | `based_on` memories displayed |
+| Incident deleted | **DELETE /documents/{id}** | — | — |
 
-Two separate processes, managed by supervisor in the pod (see "Pod conventions"
-below); to run them by hand from two terminals instead:
+**Isolation:** every memory carries `user:<clerk id>`; every recall/reflect filters `all_strict` on it (tested: user B never recalls user A's memory).
+**Honesty rules:** root causes are hypotheses unless verified; log excerpts are verified verbatim server-side (`verified_in_input`); cited memory IDs are filtered to the IDs actually recalled; baseline mode can never claim a verified past resolution.
 
+## Setup
 ```bash
-cd backend && uvicorn server:app --host 0.0.0.0 --port 8001 --reload   # http://localhost:8001
-cd frontend && yarn dev                                                # http://localhost:3000
+cp backend/.env.example backend/.env      # fill in values — never commit real keys
+cd backend && pip install -r requirements.txt && uvicorn server:app --port 8001 --reload
+cd frontend && yarn install && yarn dev   # http://localhost:3000 (proxies /api → :8001)
 ```
+Environment variables (backend only): `DATABASE_URL`, `GROQ_API_KEY`, `GROQ_MODEL` (default `openai/gpt-oss-120b`),
+`HINDSIGHT_API_KEY`, `HINDSIGHT_API_BASE` (default `https://api.hindsight.vectorize.io/v1/default`), `HINDSIGHT_BANK_ID`
+(default `recallx-incidents`), `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CORS_ORIGINS`, `AI_RATE_LIMIT_PER_MIN`.
 
-## The `/api` proxy convention
+## API (all under `/api`, Bearer Clerk session token; OpenAPI at `/docs`)
+`GET/PATCH /me` · `GET /me/activity` · `GET/POST /incidents` (q, severity, status, service filters) · `GET /incidents/services` ·
+`GET/PATCH/DELETE /incidents/{id}` · `POST /incidents/{id}/investigate {mode: memory|baseline}` ·
+`POST /incidents/{id}/resolutions {action, outcome: approved|verified_success|failed, root_cause, notes}` · `POST /resolutions/{id}/retain` ·
+`GET/POST /incidents/{id}/chat` · `GET /memory/events` · `POST /memory/recall` · `POST /memory/reflect` · `GET /memory/status` ·
+`GET /analytics` · `GET /system/status` · `GET /demo/state` · `POST /demo/scenarios/{key}` · `POST /demo/seed` · `POST /demo/reset`.
 
-Every backend route lives under `/api` (the backend mounts one
-`APIRouter(prefix="/api")`), and the frontend dev server
-(`frontend/vite.config.ts`) proxies `/api/*` to `http://localhost:8001`. So
-frontend code always calls a **relative** path — `apiGet("/status")` →
-`/api/status` — and never an absolute backend URL. The same code works in dev
-(via the Vite proxy) and in production (once both are served behind a single
-origin).
+## Database schema
+`users` (Clerk id, profile, memory settings) · `incidents` (ref INC-1001+, owner, severity, status, signature, root cause) ·
+`investigations` (mode, structured result JSON, memories used, tool calls, latency) · `resolution_attempts` (suggested/approved/verified_success/failed, retained, Hindsight doc id) ·
+`memory_events` (audit of every Hindsight call) · `timeline_events` · `chat_messages`. See `backend/migrations/versions/0001_initial.py`.
 
-## Backend
-
-FastAPI, async throughout. `python` is the app venv interpreter
-(`/root/.venv/bin/python`); backend deps are pip-installed from
-`backend/requirements.txt`.
-
-- **Entry point**: `backend/server.py` — creates `app = FastAPI()`, creates
-  `api_router = APIRouter(prefix="/api")`, registers routes **on the router**,
-  and calls `app.include_router(api_router)` at the bottom. CORS middleware is
-  added from `CORS_ORIGINS`. Never hang a route directly off `app` — it would
-  land outside `/api` and the Vite proxy would not reach it.
-- **The route pattern** (copy `status` in `server.py`):
-  1. a Pydantic model per request body and per response
-     (`StatusCheckCreate` / `StatusCheck`);
-  2. an `async def` handler decorated with
-     `@api_router.post("/status", response_model=StatusCheck)`;
-  3. `await` the motor call inside it.
-  FastAPI validates the request against the Pydantic model before your handler
-  runs — a malformed body never reaches your code, it gets an automatic `422`
-  with a `{"detail": [...]}` body.
-- **Growing the backend**: as `server.py` gets crowded, move models to
-  `backend/models/` and routers to `backend/routers/` (one module per resource,
-  each exporting its own `APIRouter`, mounted from `server.py` via
-  `api_router.include_router(...)` or `app.include_router(...)` with the `/api`
-  prefix preserved).
-- **MongoDB**: import the shared handle — `from lib.db import client, db`
-  (`backend/lib/db.py` self-loads `.env` before reading env). Use it from
-  `server.py`, every router, and standalone scripts like `seed.py`; never
-  construct another `AsyncIOMotorClient`. Collections are attributes:
-  `await db.status_checks.insert_one(...)`, `await db.status_checks.find().to_list(1000)`.
-  Motor connects lazily, so importing `server` never blocks on Mongo. `pymongo`
-  is installed too if you need a sync client in a script.
-- **Ids**: documents use a string `id` (`uuid4`) field, not Mongo's `ObjectId`
-  — `ObjectId` is not JSON-serializable and leaks into response bodies. Keep the
-  `uuid4` default-factory pattern from `StatusCheck`.
-- **Config**: `backend/.env` — `MONGO_URL` (connection string), `DB_NAME`
-  (database name), `CORS_ORIGINS`. `server.py` loads it with `python-dotenv`
-  above its local imports, and `lib/db.py` self-loads it so standalone scripts
-  inherit it too. The pod runs `mongod` locally, so `MONGO_URL` points at
-  `localhost`. Add new secrets/config here; read them with `os.environ`.
-- **Dates**: `backend/lib/dates.py` — `today_iso(tz=None)`. The pod clock is
-  UTC; anchor "today" server-side with this, never with client-side date math.
-- **Interactive check**: `cd /app/backend && python -c 'import server'` catches
-  syntax/import errors without waiting for the supervisor log.
-
-## Frontend
-
-- Vite + React 19 + TypeScript strict, dev server on port `3000`.
-- Tailwind CSS v4 (via the `@tailwindcss/vite` plugin — no separate
-  `tailwind.config.js` needed) + shadcn/ui, initialized with the `base-nova`
-  style and `neutral` base color, `@` path alias (`@/*` → `src/*`) wired in both
-  `tsconfig.app.json`/`tsconfig.json` and `vite.config.ts`.
-- `react-router-dom` and `motion` are preinstalled — don't re-add them. `src/App.tsx`
-  is the `<Routes>` table and nothing else; screens live in `src/pages/*.tsx` and are
-  imported as `@/pages/<Name>`. `src/pages/Home.tsx` ships as the worked example. Add
-  a `<Route>` for every page you write, in the same edit that creates the page — a
-  page with no route is unreachable, and any URL without a matching `<Route>` renders a
-  **blank page** — `<Routes>` matches nothing and mounts nothing.
-- Components installed under `src/components/ui/`: button, card, input, label,
-  select, dialog, sheet, tabs, badge, calendar, sonner, textarea, table, popover,
-  dropdown-menu, checkbox. Add more with `npx shadcn@latest add <component>`.
-- `src/lib/api.ts` — the typed fetch layer: `apiGet<T>`, `apiPost<T>`,
-  `apiPut<T>`, `apiPatch<T>`, `apiDelete<T>`, all relative to base `/api`,
-  throwing `ApiError` (with `status` and the parsed body) on any non-2xx.
-  **Nothing infers across the Python boundary** — you declare the response type
-  yourself as a TS interface mirroring the endpoint's Pydantic model, and keeping
-  the two in sync is a manual discipline. When you change a Pydantic model,
-  change its TS interface in the same edit.
-- `src/pages/Home.tsx` is a minimal example of the wiring: TanStack Query's `useQuery`
-  with `apiGet<StatusCheck[]>("/status")` as the `queryFn`. It is a **non-blocking
-  connectivity probe**, not a proof of the round trip — the result is deliberately
-  discarded so the splash renders identically with no backend. `apiGet<T>` does no
-  runtime validation either; `T` is your assertion, not a check. See the
-  static-preview rule in `TEMPLATE.md` §4 for why no page may be gated on a fetch.
-
-## TypeScript
-
-`frontend/tsconfig.app.json` / `tsconfig.node.json` have `strict: true`. In the
-pod:
-
-```bash
-cd frontend && yarn typecheck
-```
-
-— plain `tsc --noEmit` run from `frontend/` checks ZERO files (root tsconfig uses
-project references with `"files": []`) and exits 0 even with type errors. Always
-use `-b` for the frontend. Lint with `cd frontend && yarn lint` (oxlint).
-
-## Data fetching
-
-TanStack Query is wired: `QueryClientProvider` in `src/main.tsx`, `useQuery` demo
-in `src/pages/Home.tsx` (see above). Use `useQuery`/`useMutation`, not
-fetch-in-`useEffect`.
-
-## Completion gate (tier 1)
-
-When the build is complete, run tier 1 once, all in the same turn: a curl smoke
-over the key `/api` endpoints (assert status AND a response field, plus one
-negative case), `cd frontend && yarn typecheck`, and ONE happy-path browser pass
-through the core user journey. Clean on all three → finish; any failure is a real
-bug — fix it, re-run the failed check, and escalate to the testing subagent.
-No routine typecheck/lint/smoke passes during the build — tier 1 runs exactly once.
-
+## Security
+Clerk handles registration, password hashing/validation, email verification and short-lived RS256 JWTs (verified server-side against JWKS).
+Every query filters by `owner_id`; foreign records return 404. Pydantic validation (extra fields forbidden), per-user AI rate limit,
+structured JSON request logs with request IDs, secrets only in backend environment.
 
 ## Testing
+`cd backend && python -m pytest tests/test_recallx_live.py -n 0` — **live** tests (no mocks): auth (401 no/invalid token), CRUD + validation,
+persistence via a fresh connection, cross-user isolation, Hindsight retain→recall in a new session + isolation, reflect, Groq structured
+investigation, analytics/status. Last run: **9/9 passed** (across two runs). `scripts/live_smoke.py` runs the full 3-incident learning loop.
+Frontend: `yarn typecheck`; Playwright workspace in `tests/`.
 
-Two lanes.
+## Demo walkthrough (`/demo`)
+1 create INC-A (checkout-api pool timeout) → 2 investigate (no prior knowledge) → 3–4 record verified fix → retained →
+5–6 similar incident on payments-worker → 7a baseline (0 memories) → 7b memory-informed (recalls INC-A as `same_failure`, reuses the verified fix)
+→ 9 replication-lag incident: agent does **not** reuse the pool fix. All steps call the live services.
 
-**Backend (pytest)** — specs in `backend/tests/` as `test_*.py`, run with:
+## Deployment
+Deploy frontend + backend behind one origin (FastAPI serves `/api`). Set the env vars above as platform secrets; use a hosted
+PostgreSQL (`DATABASE_URL`, currently Neon). Migrations run on startup. Clerk production keys are injected on publish.
 
-```bash
-cd /app/backend && pytest
-```
+## Known limitations
+- **Groq free tier**: 8,000 tokens/min and ~100 requests per window on `gpt-oss-120b`; an investigation uses 2–3 requests. Expect 429 retries under load — upgrade the Groq plan before live judging.
+- Hindsight consolidated *observations* can outlive deleted documents, so a "reset" demo may still recall older observations.
+- Gpt-oss occasionally emits malformed tool calls; the agent skips that tool round and continues (recorded in `tool_calls`).
+- Responses are not streamed (Groq strict JSON output cannot be combined with streaming).
+- Hosted DB latency (Neon, ap-southeast-1) adds ~1–3 s to first page loads.
 
-`backend/pytest.ini` is canonical: `addopts = -n 2 --dist loadscope` (pytest-xdist,
-already parallel — do not pass your own `-n`) and `asyncio_mode = auto` (so
-`async def test_...` needs no marker). Serial is `-n 0`, **never**
-`-p no:xdist` (that errors, because `addopts` still passes `-n`/`--dist`).
-`backend/tests/conftest.py` is pre-scaffolded — a sync `client` fixture
-(`httpx.Client` rooted at `/api`), an async `aclient`, and an `api_url()` helper,
-all pointed at `BACKEND_URL` (default `http://localhost:8001`). Tests hit the
-live uvicorn process, so the app under test is the one the browser sees. Add
-app-specific fixtures below the marker; do not re-create the file.
-
-**Frontend (Playwright)** — `/app/tests/` is pre-scaffolded:
-`playwright.config.ts` (canonical — edit the marked lines only; runs desktop
-on one worker, `PW_MOBILE=1` switches to mobile),
-`fixtures/helpers.ts`, and a `package.json` that resolves
-`@playwright/test@1.64.1` (node_modules baked into the image). Write specs into
-`tests/e2e/`. Do NOT re-create the config/helpers or install/upgrade playwright —
-matching Chromium browsers live at `/pw-browsers`.
-
-The backend lane is pytest: this template's backend is Python, so `vitest` does
-not apply to it.
-
-## Pod conventions
-
-This template runs under supervisord in the Emergent agent pod — supersedes any
-local-run instructions above.
-
-- Backend, frontend, and `mongod` are each a supervisor program. After code or
-  config changes, restart and wait for readiness:
-
-  ```bash
-  sudo supervisorctl restart frontend backend
-  until curl -sf -o /dev/null http://localhost:3000; do sleep 2; done
-  ```
-
-- Status, only after a restart you triggered:
-  `sudo supervisorctl status frontend backend`. Logs:
-  `/var/log/supervisor/backend.err.log`, `backend.out.log`,
-  `frontend.err.log`.
-- App in a browser: the pod's preview URL (frontend, port `3000`). Backend API
-  directly at port `8001`.
-- `mongod` runs locally in the pod (`--bind_ip_all`); `MONGO_URL` in
-  `backend/.env` points at `localhost`, no separate Mongo container.
-- Both dev servers hot-reload on file edits (uvicorn `--reload` for the backend,
-  Vite HMR for the frontend); no rebuild step needed for normal iteration. A
-  restart is still needed after changing `.env`, `requirements.txt`, or
-  `vite.config.ts`.
+See `docs/HACKATHON.md` for the Band AI checklist, presentation outline and content-deliverable drafts.
